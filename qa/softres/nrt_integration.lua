@@ -48,21 +48,22 @@ local playerRow
 for _,row in ipairs(setup.rows) do if row.name:GetText()==a.me then playerRow=row end end
 check(playerRow and playerRow.items[1].text:GetText():find("Fixture Staff",1,true),"setup did not resolve item names")
 e.GameTooltip={SetOwner=function(self,owner) self.owner=owner end,SetHyperlink=function(self,link) self.link=link end,Show=function(self) self.shown=true end,Hide=function(self) self.shown=false end,IsOwned=function(self,owner) return self.owner==owner end}
-playerRow.items[1]:GetScript("OnEnter")(playerRow.items[1])
-check(e.GameTooltip.link=="item:279259" and e.GameTooltip.shown,"reservation hover showed wrong item")
+playerRow.items[1]:GetScript("OnClick")(playerRow.items[1])
+check(e.GameTooltip.link=="item:279259" and e.GameTooltip.shown,"reservation detail click showed wrong item")
 playerRow.items[1]:GetScript("OnLeave")()
 check(not e.GameTooltip.shown,"reservation tooltip remained visible")
 s.session.limit=6
 assert(s:Reserve(s.session,a.me,{279259,279259,279259,279259,279259,279260},"in-game"))
 e.C_Item.RequestLoadItemDataByID=function(id) e.requestedItem=id end
 s:RenderSessionSetup()
-check(playerRow.items[6]:IsShown() and playerRow.items[6].text:GetText()=="Item 279260" and e.requestedItem==279260,"uncached sixth reservation missing or not requested")
+check(playerRow.items[2]:IsShown() and playerRow.items[2].text:GetText():find("Loading item...",1,true) and e.requestedItem==279260,"uncached sixth reservation missing or not requested")
 e.C_Item.GetItemInfo=function(id) return id==279260 and "Loaded Ring" or "Fixture Staff" end
 s.catalogueEvents:GetScript("OnEvent")(s.catalogueEvents,"ITEM_DATA_LOAD_RESULT",279260,true)
-check(playerRow.items[6].text:GetText()=="Loaded Ring","loaded item name did not refresh setup")
+s:FlushCatalogueUpdates()
+check(playerRow.items[2].text:GetText():find("Loaded Ring",1,true),"loaded item name did not refresh setup")
 local roster=a.roster;a.roster=a.Copy(roster);a.roster["A-Realm"]=true;a.roster["B-Realm"]=true
 s:Render()
-check(#setup.rows==6 and setup.content:GetHeight()==372 and setup.scroll:GetVerticalScrollRange()>0,"larger roster did not scroll")
+check(#setup.rows==6 and setup.content:GetHeight()==288 and setup.scroll:GetVerticalScrollRange()>0,"larger roster did not scroll")
 s.rosterFilter="Missing";s:RenderSessionSetup()
 check(setup.rows[1].name:GetText()=="A-Realm" and setup.rows[6].name:GetText()=="","missing filter did not refresh or clear rows")
 s.rosterFilter="Offline";a.roster["A-Realm"]="raid6";e.UnitIsConnected=function() return false end
@@ -71,11 +72,11 @@ check(setup.rows[1].name:GetText()=="A-Realm" and setup.rows[1].state:GetText():
 s.rosterFilter="All"
 for i=1,14 do a.roster["Test"..i.."-Realm"]=true end
 s:RenderSessionSetup()
-check(setup.content:GetHeight()==20*62 and #setup.rows==20,"20-player overview did not keep every row accessible")
+check(setup.content:GetHeight()==20*48 and #setup.rows==20,"20-player overview did not keep every row accessible")
 a.roster=roster;s.setupRosterPage=1;s.session.limit=2
 assert(s:Reserve(s.session,a.me,{279259,279259},"in-game"));s:Render()
 check(not playerRow.items[3]:IsShown() and playerRow.items[3].itemID==nil,"removed reservation retained hover target")
-check(setup.summary:GetText():find("1/4 submitted",1,true),"submission summary counted missing raiders as submitted")
+check(setup.summary:GetText():find("1/4 Submitted",1,true),"submission summary counted missing raiders as submitted")
 s:ShowBrowser();s:CatalogueStep();s:RenderBrowser()
 check(s.browser:IsShown() and not setup:IsShown(),"reservation navigation left multiple manager windows open")
 local instanceButton
@@ -111,11 +112,11 @@ assert(s:CollectPugLoot(a.me,packet))
 check(not s:CollectPugLoot(a.me,packet),"duplicate report accepted")
 assert(s:QueuePugLoot(1))
 check(s.session.round.lootEntry==1,"wrong identical item copy was queued")
-check(s.leaderRollUI.primary:GetText()=="Stop rolls","active roll lacked stop action")
+check(s.leaderRollUI.primary:GetText()=="Stop Rolls","active roll lacked stop action")
 assert(s:AcceptRoll(s.session,a.me,12,1,100,a.roster))
 assert(s:AcceptRoll(s.session,"Raider-Realm",99,1,100,a.roster))
 assert(s:Command("close"))
-check(s.leaderRollUI.primary:GetText()=="Award winner","closed roll lacked award action")
+check(s.leaderRollUI.primary:GetText()=="Award Winner","closed roll lacked award action")
 local raidAnnouncements={}
 e.SendChatMessage=function(message,channel) raidAnnouncements[#raidAnnouncements+1]={message=message,channel=channel} end
 assert(s:Command("record"))
@@ -126,13 +127,13 @@ local awardDialog=e.StaticPopupDialogs.NAUSE_SR_CONFIRM_AWARD
 local awardContext={data=a.confirmationContext.data}
 assert(a:AcceptConfirmation())
 check(#raidAnnouncements==1 and raidAnnouncements[1].channel=="RAID"
-    and raidAnnouncements[1].message=="[Nause SR] "..link.." awarded to Leader-Realm (SR, 12). Delivery pending.",
+    and raidAnnouncements[1].message=="[Nause SR] "..a:PlainAnnouncementText(link).." awarded to Leader-Realm (SR, 12). Delivery pending.",
     "confirmed award did not announce its item, winner, tier and roll in raid")
 awardDialog.OnAccept(awardContext)
 check(#raidAnnouncements==1,"stale confirmation repeated an award announcement")
 check(s.session.history[1].winner==a.me and s.session.history[1].guid=="Item-nrt-first","SR priority or GUID lost")
 check(#s.session.reserves[a.me]==1,"SR award did not consume exactly one reservation")
-check(s.leaderRollUI.primary:GetText()=="View delivery","award did not lead to delivery action")
+check(s.leaderRollUI.primary:GetText()=="View Delivery","award did not lead to delivery action")
 check(s.leaderRollUI.item:GetText():find("Fixture Staff",1,true) and s.leaderRollUI.status:GetText():find("AWARDED",1,true),"recording an award lost its item context")
 assert(s.leaderRollUI.primary:GetScript("OnClick")())
 check(s.selectedAward==s.session.history[1].id and s.awardFilter=="pending","View delivery did not select the recorded award")
@@ -162,7 +163,7 @@ assert(ts:AcceptRoll(ts.session,ta.me,50,1,100,ta.roster))
 assert(ts:AcceptRoll(ts.session,"Raider-Realm",50,1,100,ta.roster));ts:Render()
 check(ts.leaderRollUI.status:GetText():find("Leading tie",1,true),"equal eligible rolls implied a single leader")
 assert(ts:Command("close"))
-check(ts.leaderRollUI.primary:GetText()=="Reroll tied players","closed tie offered an award instead of reroll")
+check(ts.leaderRollUI.primary:GetText()=="Reroll Tied Players","closed tie offered an award instead of reroll")
 assert(ts.leaderRollUI.primary:GetScript("OnClick")())
 check(ts.session.round.tiebreak and ts:RollEligibilityText(ts.session.round,"Council-Realm"):find("not eligible",1,true),"tie-break did not explain nonparticipant eligibility")
 local accepted,_,logged=ts:AcceptRoll(ts.session,"Council-Realm",100,1,100,ta.roster)

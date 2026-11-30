@@ -121,7 +121,7 @@ end
 
 function A:Send(packet,target,options)
     if self:IsSoloTest() or not self.Client:InGroup() then return false end
-    if not self.Client:InRaid() and self.state and not self.groupTest and packet.kind~="historySync" and packet.kind~="raidAssignments" and packet.kind~="raidAssignments2" and packet.kind~="raidAssignments3" and packet.kind~="raidAssignments4" and packet.kind~="raidAssignments5" and packet.kind~="raidAssignments6" and packet.kind~="raidAssignments7" then return false end
+    if not self.Client:InRaid() and self.state and not self.groupTest and packet.kind~="historySync" and packet.kind~="raidAssignments" and packet.kind~="raidAssignments2" and packet.kind~="raidAssignments3" and packet.kind~="raidAssignments4" and packet.kind~="raidAssignments5" and packet.kind~="raidAssignments6" and packet.kind~="raidAssignments10" then return false end
     packet.protocol=PROTOCOL
     options=options or {}
     local priority=self:NetworkMessagePriority(packet,options)
@@ -445,6 +445,7 @@ function A:HostRequest(sender, p)
     local replaced = type(p)=="table" and p.op=="start" and not self.state and self.recoveryFailed
     local announcements=type(p)=="table" and self.LiveAnnouncementSettings and self:LiveAnnouncementSettings(p.op)
     local trackedBefore=announcements and #(self.state.trackedLoot or {})
+    local awardsBefore=announcements and #(self.state.items or {})
     local ok, why, unchanged = self:Reduce(sender, p)
     if not ok then
         if type(p)=="table" and p.op=="corpseNativeReceipt" and self.NativeRecordFailure then
@@ -480,12 +481,16 @@ function A:HostRequest(sender, p)
         local item=self:ItemByID(p.item);local response=item.responses[sender]
         self:QueuePersonalReceipt(sender,item,response,responseRequest)
     end
+    -- The reducer and award history have committed. A UI/transport refresh error
+    -- must not prevent the corresponding group announcement.
+    if announcements and self.state then self:AnnounceLootAction(p,announcements,trackedBefore,awardsBefore) end
     self:Publish(p)
     if p.op=="end" and self.gameLeader~=nil then self.leader=self.gameLeader or nil end
-    self:Changed()
-    if announcements and self.state then self:AnnounceLootAction(p,announcements,trackedBefore) end
-    if p.op=="queueLoot" and sender~=self.me then self:Send({kind="ack",op=p.op,rev=self.rev,count=p.entries and #p.entries or 1},sender) end
+    -- Publish while the shared-test context is still active, then clear it
+    -- before rendering so the test controls immediately show their idle state.
     if p.op=="end" and self.groupTest then self.demo,self.groupTest=nil,nil end
+    self:Changed()
+    if p.op=="queueLoot" and sender~=self.me then self:Send({kind="ack",op=p.op,rev=self.rev,count=p.entries and #p.entries or 1},sender) end
     return true
 end
 
@@ -718,7 +723,7 @@ function A:Receive(prefix, message, channel, rawSender)
             local history=historyPeer and type(packet)=="table" and packet.kind=="historySync" and #payload<=65536
             local recovery=recoveryPeer and type(packet)=="table" and packet.kind=="recoveryState"
             local view=recoveryView and type(packet)=="table" and packet.kind=="view"
-            local assignments=assignmentPeer and type(packet)=="table" and packet.kind=="raidAssignments7" and packet.op=="state" and #payload<=524288
+            local assignments=assignmentPeer and type(packet)=="table" and packet.kind=="raidAssignments10" and packet.op=="state" and #payload<=524288
             if not release and not native and not history and not recovery and not view and not assignments then return end
         end
         if ok then self:Packet(sender, packet, channel) end
@@ -759,6 +764,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_LEADER_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
         if A:IsSoloTest() and A.Client:InGroup() then A.demo, A.state = nil, nil end
         A:RefreshRoster()
+        if A.RefreshAssignmentBackups then A:RefreshAssignmentBackups() end
+        if A.RefreshRaidHelperComparison then A:RefreshRaidHelperComparison() end
+        if A.RefreshPrePullCheck then A:RefreshPrePullCheck() end
         A:SyncGameMaster()
         A.Client:Call("C_Timer.After",1, function() A:RequestSync() end)
     end

@@ -9,8 +9,11 @@ end
 A.Copy = copy
 
 function A:InitStorage()
-    NauseRaidToolsDB = NauseRaidToolsDB or {}
+    if type(NauseRaidToolsDB)~="table" then NauseRaidToolsDB={} end
     local db = NauseRaidToolsDB
+    -- Readers share the already validated data. Migrate once per loaded database;
+    -- award/history writers remain responsible for validating their own changes.
+    if self.initialisedStorage==db then return end
     db.responseOptions=self:CleanResponses(db.responseOptions) or self:DefaultResponses()
     db.archives=type(db.archives)=="table" and db.archives or {}
     db.schemaVersion=2
@@ -21,6 +24,7 @@ function A:InitStorage()
     db.warningSettings=self:CleanWarningSettings(db.warningSettings) or self:DefaultWarningSettings()
     if type(db.tradeWarningSeen)~="table" then db.tradeWarningSeen={} end
     db.raidSetup=self:CleanRaidSetup(db.raidSetup)
+    self.initialisedStorage=db
 end
 
 function A:CanConfigureRaid()
@@ -211,6 +215,7 @@ function A:SaveProfile(name)
     NauseRaidToolsDB.profiles[name] = {master=c.masterFallback or c.master,council=copy(c.council),selfVotes=c.selfVotes,rules=copy(c.rules),responseOptions=copy(c.responseOptions),responseDuration=c.responseDuration,warningSettings=copy(c.warningSettings),lootConfiguration=copy(c.lootConfiguration),recoveryAssistant=c.recoveryAssistant or false,announcementSettings=copy(c.announcementSettings)}
     self:RememberRaidSettings(self:RaidSettings(),name)
     self:Print("Saved profile: " .. name)
+    if self.SettingsFeedback then self:SettingsFeedback("Profile saved: "..name,"Profiles") end
     self:Changed()
     return true
 end
@@ -232,7 +237,7 @@ function A:LoadProfile(name)
             or not self:ValidResponseDuration(p.responseDuration) or not self:CleanLootConfiguration(p.lootConfiguration or self:DefaultLootConfiguration()) then
             self:Print("This profile has invalid settings.");return false
         end
-        self:RememberRaidSettings(p,name);self:Changed();return true
+        self:RememberRaidSettings(p,name);self:Changed();if self.SettingsFeedback then self:SettingsFeedback("Profile loaded: "..name,"Profiles") end;return true
     end
     local council, missing = {}, {}
     for member in pairs(p.council) do
@@ -242,7 +247,7 @@ function A:LoadProfile(name)
     table.sort(missing)
     if #missing > 0 then self:Print("Skipped absent council: " .. table.concat(self:DisplayNames(missing), ", ")) end
     local accepted=self:Act("profile", {responseOptions=self:CleanResponses(p.responseOptions) or self:DefaultResponses(), master = master, council = council, selfVotes = p.selfVotes == true, rules = copy(p.rules or self:DefaultVoting()), responseDuration = self:ValidResponseDuration(p.responseDuration) and p.responseDuration or 60, warningSettings=self:CleanWarningSettings(p.warningSettings) or self:DefaultWarningSettings(),lootConfiguration=self:CleanLootConfiguration(p.lootConfiguration) or self:DefaultLootConfiguration()})
-    if accepted~=false then NauseRaidToolsDB.raidSetup.profile=name end
+    if accepted~=false then NauseRaidToolsDB.raidSetup.profile=name;if self.SettingsFeedback then self:SettingsFeedback("Profile loaded: "..name,"Profiles") end end
     return accepted
 end
 

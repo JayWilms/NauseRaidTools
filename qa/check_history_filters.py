@@ -95,22 +95,23 @@ local function widget()
 end
 A.ui={history=widget(),historyScroll=widget(),historyMine=widget(),historyGuildBank=widget(),historyScope=widget(),historyRows={},historyText=widget(),historyEmpty=widget(),historyChild=widget()}
 A.BuildUI=function() end;A.LayoutReadableWindow=function() end
+A.FullDisplayName=function(_,name) return name:gsub('-', ' ') end
 A.me='Banker-Realm';A.historySearch='no such item'
 A:ShowHistory(nil,true)
 assert(A.historyGuildBank and A.historyFilter==nil)
-assert(A.ui.historyGuildBank.value=='Back to All Rewards' and A.ui.historyMine.value=='My Rewards')
+assert(A.ui.historyGuildBank.value=='Guild Bank' and A.ui.historyMine.value=='My Awards' and A.ui.historyGuildBank.nrtSelected)
 assert(A.ui.historyScope.value:find('Guild Bank',1,true))
 local resets=A.ui.historyScroll.resets
 A:ShowHistory(A.historyFilter,A.historyGuildBank)
 assert(A.historyGuildBank and A.ui.historyScroll.resets==resets)
 A:ShowHistory(A.me)
 assert(not A.historyGuildBank and A.historyFilter==A.me)
-assert(A.ui.historyMine.value=='Back to All Rewards' and A.ui.historyGuildBank.value=='Guild Bank')
+assert(A.ui.historyMine.value=='My Awards' and A.ui.historyGuildBank.value=='Guild Bank' and A.ui.historyMine.nrtSelected)
 assert(A.ui.historyScroll.resets==resets+1)
 A:ShowHistory(nil,true)
 A:ShowHistory()
 assert(not A.historyGuildBank and A.historyFilter==nil)
-assert(A.ui.historyMine.value=='My Rewards' and A.ui.historyGuildBank.value=='Guild Bank')
+assert(A.ui.historyMine.value=='My Awards' and A.ui.historyGuildBank.value=='Guild Bank')
 assert(A.historySearch=='no such item')
 assert(#NauseRaidToolsDB.history==6)
 ''')

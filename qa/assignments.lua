@@ -21,7 +21,7 @@ check(a:EditAssignment("add",{kind="healer",role="group",player=names[2],target=
 local b=a:AssignmentBoard();check(#b.rows==2 and b.revision==2,"board revision")
 check(a.ui.assignmentAdvanced.rows[1].labels[5]:GetText()=="Offline","offline warning")
 local function edit(sender,rev,id)
- a:Packet(sender,{kind="raidAssignments7",protocol=a.protocol,op="edit",data={epoch=b.epoch,revision=rev,op="remove",id=id}},"WHISPER")
+ a:Packet(sender,{kind="raidAssignments10",protocol=a.protocol,op="edit",data={epoch=b.epoch,revision=rev,op="remove",id=id}},"WHISPER")
 end
 edit(names[3],2,1);check(#b.rows==2,"member edit accepted")
 edit(names[2],1,1);check(#b.rows==2,"stale assistant edit accepted")
@@ -30,22 +30,22 @@ e.NauseRaidToolsDB.profiles.Assignments={}
 check(a:SaveAssignmentProfile("Assignments"),"profile save")
 check(a:EditAssignment("remove",nil,b.rows[1].id) and #b.rows==0,"remove")
 check(a:LoadAssignmentProfile("Assignments") and #b.rows==1,"profile restore")
-check(a:AnnounceAssignments() and #chats==1 and chats[1][1]:find("Assist Realm",1,true),"manual spaced-name announcement")
+check(a:AnnounceAssignments() and #chats==0 and a:PostAssignmentAnnouncement() and #chats==1 and chats[1][1]:find("Assist Realm",1,true),"manual spaced-name announcement")
 a.demo=true;check(not a:EditAssignment("remove",nil,b.rows[1].id) and not a:AnnounceAssignments(),"loot test isolation")
 a.demo=nil
 -- Native member view: trust only the actual group leader, including delegated LC authority.
 local snapshot=a.Copy(b);localIndex=3;a.me=names[3];a.leader=names[2];a.assignmentOwner=nil;a.assignmentBoard=nil
 a:RefreshRoster();a.leader=names[2]
-a:Packet(names[2],{kind="raidAssignments7",protocol=a.protocol,op="state",data=snapshot},"RAID")
+a:Packet(names[2],{kind="raidAssignments10",protocol=a.protocol,op="state",data=snapshot},"RAID")
 check(a:AssignmentBoard()==nil,"nonleader snapshot accepted")
-a:Packet(names[1],{kind="raidAssignments7",protocol=a.protocol,op="state",data=snapshot},"RAID")
+a:Packet(names[1],{kind="raidAssignments10",protocol=a.protocol,op="state",data=snapshot},"RAID")
 check(a:AssignmentBoard() and #a:AssignmentBoard().rows==1,"leader snapshot rejected")
 check(not a:CanEditAssignments() and not a:EditAssignment("add",tank),"member can edit")
 local stale=a.Copy(snapshot);stale.revision=0;stale.rows={}
-a:Packet(names[1],{kind="raidAssignments7",protocol=a.protocol,op="state",data=stale},"RAID")
+a:Packet(names[1],{kind="raidAssignments10",protocol=a.protocol,op="state",data=stale},"RAID")
 check(#a:AssignmentBoard().rows==1,"stale state replaced board")
 local bad=a.Copy(snapshot);bad.revision=100;bad.rows[1].note="bad|Hlink"
-a:Packet(names[1],{kind="raidAssignments7",protocol=a.protocol,op="state",data=bad},"RAID")
+a:Packet(names[1],{kind="raidAssignments10",protocol=a.protocol,op="state",data=bad},"RAID")
 check(a:AssignmentBoard().revision==snapshot.revision,"unsafe text accepted")
 leader=2;a:RefreshRoster();check(a:AssignmentBoard()==nil,"leadership change retained old board")
 grouped=false;a:RefreshRoster();check(a:CanEditAssignments() and a:AssignmentBoard().owner==a.me,"solo preparation")
@@ -59,8 +59,8 @@ ui.filter="all";a:RenderAdvancedAssignments();check(ui.rows[1]:IsShown(),"all fi
 -- A stale board cannot reappear after a leader changes away and back.
 localIndex=3;a.me=names[3];a:RefreshRoster();a.assignmentOwner=nil;a.assignmentBoard=nil
 local later=a.Copy(snapshot);later.revision=snapshot.revision+2
-a:Packet(names[1],{kind="raidAssignments7",protocol=a.protocol,op="state",data=later},"RAID")
+a:Packet(names[1],{kind="raidAssignments10",protocol=a.protocol,op="state",data=later},"RAID")
 leader=2;a:RefreshRoster();a:AssignmentBoard();leader=1;a:RefreshRoster()
-a:Packet(names[1],{kind="raidAssignments7",protocol=a.protocol,op="state",data=snapshot},"RAID")
+a:Packet(names[1],{kind="raidAssignments10",protocol=a.protocol,op="state",data=snapshot},"RAID")
 check(a:AssignmentBoard()==nil,"old leader board replay accepted after leadership round trip")
 print("Raid assignments: "..count.." checks passed")

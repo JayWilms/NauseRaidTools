@@ -2,7 +2,7 @@ local _,A=...
 local function feedback(ok,message) if not ok then A:Print(message or "Could not save. Check the fields, slot number, links and duplicate jobs, then refresh if the plan changed.") end;return ok end
 local function rowSignature(row)
     if not row then return "" end
-    local values={};for _,key in ipairs({"id","kind","role","player","target","note","encounter","slot","backup","job","link","marker","buff","targetPlayer","debuff"}) do values[#values+1]=A.Encode(row[key]) end
+    local values={};for _,key in ipairs({"id","kind","role","player","target","note","encounter","slot","backup","job","link","marker","buff","targetPlayer","debuff","removed","rotation"}) do values[#values+1]=A.Encode(row[key]) end
     return table.concat(values)
 end
 local function editorClear(f)
@@ -65,7 +65,7 @@ function A:BuildAdvancedAssignmentsUI(u,window,text,button,edit)
     f.load=button(f,"Load Plan",730,-211,120,function()
         if f.templateSource then A:ConfirmAssignmentAction("load",f.templateSource:match("^[^:]+:(.*)$"),f.templateSource) end
     end)
-    f.announce=button(f,"Announce",860,-211,120,function() A:AnnounceAssignments(A:AdvancedAssignmentViewScope()) end)
+    f.announce=button(f,"Post Assignments...",860,-211,120,function() A:AnnounceAssignments(A:AdvancedAssignmentViewScope()) end)
     button(f,"All Jobs",20,-253,100,function() f.filter="all";f.scroll:SetVerticalScroll(0);A:RenderAdvancedAssignments() end)
     button(f,"My Jobs / Backup",130,-253,160,function() f.filter="mine";f.scroll:SetVerticalScroll(0);A:RenderAdvancedAssignments() end)
     f.sectionButton=dropdown("All Sections",300,-253,180,function()

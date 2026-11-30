@@ -24,7 +24,7 @@ for _,entry in ipairs(f.entries) do
   check(not (mine[entry.row.id] and mine[entry.row.id].scope==entry.scope),"job repeated within a boss");mine[entry.row.id]=entry;count=count+1
  end
 end
-check(headings.raid and headings.e1 and headings.e2 and count>=4,"popup did not combine raid jobs and bosses")
+check(headings.raid and headings.e1 and not headings.e2 and count>=4,"popup did not combine raid jobs and bosses")
 local crossPlan=a:AssignmentPlan(plan)
 check(a:EditMarkerBoardCell(crossPlan,{kind="interrupt",marker=7,value=me,encounter="raid"}),"whole-raid Cross setup failed")
 local wholeCross,tranqsCross=false,false
@@ -34,13 +34,13 @@ for _,entry in ipairs(a:PersonalAssignmentEntries(crossPlan,me,"all")) do
   if entry.scope=="e2" then tranqsCross=true end
  end
 end
-check(wholeCross and tranqsCross,"whole-raid Cross was omitted from tranqs in the combined list")
+check(wholeCross and not tranqsCross,"combined overview repeated unchanged inherited Cross")
 check(a:EditMarkerBoardCell(crossPlan,{kind="interrupt",marker=7,value="TestRogue02-Practice",encounter="e2"}),"boss override setup failed")
 local keptRaid,removedBoss=false,true
 for _,entry in ipairs(a:PersonalAssignmentEntries(crossPlan,me,"all")) do
  if entry.row and entry.row.kind=="interrupt" and entry.row.marker==7 then
   if entry.scope=="raid" then keptRaid=true end
-  if entry.scope=="e2" then removedBoss=false end
+  if entry.scope=="e2" and not entry.ended then removedBoss=false end
  end
 end
 check(keptRaid and removedBoss,"boss reassignment did not replace just that boss's inherited duty")
@@ -94,7 +94,7 @@ for _,entry in ipairs(f.entries) do if entry.row then
 end end
 check(boss and defaults,"boss view lost boss-specific jobs or inherited raid duties")
 local override=false
-for _,visual in ipairs(f.rows) do if visual:IsShown() and visual.override:IsShown() and visual.label:GetText()=="Interrupt" then
+for _,visual in ipairs(f.rows) do if visual:IsShown() and visual.override:IsShown() and visual.label:GetText()=="Interrupt 1st" then
  override=visual.override:GetText()=="Override"
 end end
 check(override,"boss-specific change lacks override label or separate target")
@@ -153,7 +153,7 @@ end
 -- Buff/cleanup rows display coverage or class-coloured target names beside their icon.
 e.RAID_CLASS_COLORS={WARRIOR={r=.78,g=.61,b=.43}}
 local buff=a:NormaliseAssignmentRow({kind="buff",role="buff",buff="intellect",target="1-2",job="Arcane Intellect"})
-check(a:PersonalAssignmentLabel({row=buff,scope="raid"},healing,true)==a:AssignmentCoverageLabel("1-2"),"buff lacks group coverage")
+check(a:PersonalAssignmentLabel({row=buff,scope="raid"},healing,true)=="Whole Raid","legacy buff did not display raid-wide coverage")
 local cleanup=a:NormaliseAssignmentRow({kind="dispel",role="dispel",targetPlayer="TestTank01-Practice",job="Magic dispel"})
 local name=a:PersonalAssignmentLabel({row=cleanup,scope="raid"},healing,true)
 check(name:find("TestTank01 Practice",1,true) and name:find("|cff",1,true),"cleanup target lacks class colour")
@@ -167,4 +167,36 @@ for _,visual in ipairs(f.rows) do
   check(not visual.markerIcons or not visual.markerIcons[1] or not visual.markerIcons[1]:IsShown(),"reused row retained grouped marker")
  end
 end
+-- Narrow resizing keeps the width, controls and grouped marker text in bounds.
+a:ShowMyAssignments(true)
+a:ResizeReadableWindow(f,240,280)
+check(f:GetWidth()==240 and f.sectionMenu:GetWidth()==212,"personal window still enforces the old minimum width")
+check(f.summary:GetText()==healing.raidName,"narrow summary wastes space repeating test context")
+a:FitMyAssignments();check(f:GetWidth()==240,"auto-height widened the narrow tracker")
+a:SaveWindowLayout(f,"NauseRaidToolsMyAssignments");a:ShowMyAssignments(true)
+check(f:GetWidth()==240,"reopening lost the narrow saved width")
+f.section="raid";a:RenderMyAssignments()
+local narrowHeal
+for _,visual in ipairs(f.rows) do
+ if visual:IsShown() and visual.label:GetText():find("Heal ",1,true)==1 then narrowHeal=visual end
+end
+check(narrowHeal and narrowHeal:GetHeight()>=63 and narrowHeal.label:GetWidth()>=170,"grouped markers squeeze the healer name at minimum width")
+for marker=1,8 do
+ check(a:EditMarkerBoardCell(healing,{kind="tank",marker=marker,value="TestTank01-Practice",encounter="raid"}),"many-marker tank setup")
+ check(a:EditMarkerBoardCell(healing,{kind="healer",marker=marker,seat=1,value=a.me,encounter="raid"}),"many-marker healer setup")
+end
+a:RenderMyAssignments()
+for _,visual in ipairs(f.rows) do
+ if visual:IsShown() and visual.label:GetText():find("Heal ",1,true)==1 then
+  check(#visual.markerIcons==7,"eight markers not grouped")
+  for _,icon in ipairs(visual.markerIcons) do
+   local _,_,_,x=icon:GetPoint()
+   check(x+icon:GetWidth()<=f.content:GetWidth(),"marker clips outside narrow viewport")
+  end
+  check(visual:GetHeight()>=87,"wrapped markers overlap healer name")
+ end
+end
+a:ResizeReadableWindow(f,100,280);check(f:GetWidth()==240,"minimum width guard missing")
+a:ResizeReadableWindow(f,400,280)
+check(f.summary:GetText():find("LOCAL TEST",1,true),"wide summary lost its context")
 print("Personal assignments: "..checks.." checks passed; all categories, boss jobs, backups, inherited raid duties, boss overrides, persistent view, refresh, resize and scroll")

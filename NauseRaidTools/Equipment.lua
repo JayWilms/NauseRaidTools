@@ -29,6 +29,9 @@ end
 
 function A:EquipmentLink(link)
     if type(link) ~= "string" or #link > 500 or link:find("[%c]") then return end
+    -- Modern client named colours are display markup; keep the validated item hyperlink.
+    local named=link:match("^|cn[%w_]+:(|Hitem:[^|]+|h%[[^%]]+%]|h)|r$")
+    if named then link=named end
     if link:match("^|c%x%x%x%x%x%x%x%x|Hitem:%d+:[^|]*|h%[[^%]]+%]|h|r$") or
         link:match("^|Hitem:%d+:[^|]*|h%[[^%]]+%]|h$") then return link end
 end

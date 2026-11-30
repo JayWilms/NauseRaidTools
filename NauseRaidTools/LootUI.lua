@@ -157,6 +157,7 @@ function A:RenderLootWindows()
     if self:IsCompletedUtilityAssignment(selected) then self.selectedTracked=nil;selected=nil end
     self.ui.manageLoot:SetShown(self:IsMaster())
     self.ui.manageLoot:SetEnabled(self:IsMaster() and selected~=nil)
+    if not self:IsMaster() and self.ui.itemTools then self.ui.itemTools:Hide() end
     if not self:IsMaster() or not selected then panel.manage:Hide() end
     if not self:CanViewLoot() then
         panel.window:Hide(); panel.manage:Hide(); return
@@ -195,7 +196,7 @@ function A:RenderLootWindows()
     end)
     panel.count,panel.page=#rows,math.min(panel.page,math.max(0,math.ceil(#rows/(panel.visibleRows or 6))-1))
     panel.empty:SetShown(#rows==0)
-    panel.empty:SetText(s.autoCollect==false and "No loot collected yet.\nAutomatic collection is off in Settings > Council." or "No loot collected yet.\nEligible items will appear here when holders report them.")
+    panel.empty:SetText(s.autoCollect==false and "No loot collected yet.\nAutomatic collection is off in Settings > Loot Configuration." or "No loot collected yet.\nEligible items will appear here when holders report them.")
     if #rows==0 and completedAssignments>0 then panel.empty:SetText("No active loot to show.\nCompleted Disenchant and Guild Bank assignments are retained in Loot History.") end
     local capacity=(#s.items>=35 or #(s.trackedLoot or {})>=70) and (" | Active capacity: "..#s.items.."/40 items, "..#(s.trackedLoot or {}).."/80 copies (archive confirmed deliveries)") or ""
     panel.summary:SetText((self.demo and (self:TestLabel().." | ") or "").."Needs attention: "..attention..
@@ -263,7 +264,7 @@ function A:RenderLootWindows()
     panel.queueAll:SetEnabled(master and not s.masterBlocked and unqueued>0 and #s.items+unqueued<=40)
     panel.selectionIcon:SetShown(entry~=nil)
     if entry then panel.selectionIcon:SetTexture(self:ItemIcon(entry)) end
-    panel.selection:SetText(entry and (entry.link.." | Holder: "..(entry.holder~="" and self:FullDisplayName(entry.holder) or "Unknown").." | "..(entry.delivery or "Unawarded").."\n"..(entry.delivery=="review" and "Award changed after delivery: arrange transfer and confirm again." or "Confirm delivery after the recipient receives the item.")) or "Select an item in Loot / Trade first.")
+    panel.selection:SetText(entry and (entry.link.." | Holder: "..(entry.holder~="" and self:FullDisplayName(entry.holder) or "Unknown").." | "..(entry.delivery or "Unawarded").."\n"..(entry.delivery=="review" and "Award changed after delivery: arrange transfer and confirm again." or "Confirm delivery after the recipient receives the item.")) or "Select an item in Loot first.")
     panel.queue:SetEnabled(master and entry and self:CanQueueTrackedLoot(entry))
     local selected=self:ItemByID(self.selectedItem or 0)
     panel.attach:SetEnabled(master and entry and self:CanQueueTrackedLoot(entry) and selected and not selected.lootGUID and selected.link==entry.link)
@@ -479,7 +480,7 @@ function A:ShowLootManagement()
     if not self:IsMaster() then self:Print("Only the current master looter can manage loot delivery.");return end
     self:BuildUI()
     local entry=self.state.trackedLoot and self:TrackedByID(self.selectedTracked or 0)
-    if not entry then self:Print("Select an item in Loot / Trade first.");return end
+    if not entry then self:Print("Select an item in Loot first.");return end
     self:RenderLootWindows()
     local panel=self.ui.lootPanels.timer
     panel.manage:Show();self:FocusWindow(panel.manage);panel.window:Hide()

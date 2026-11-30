@@ -17,6 +17,7 @@ check(choices["player:TestTank01-Practice"] and choices["player:TestRogue01-Prac
 local casterChoices={};for _,v in ipairs(a:SimpleAssignmentPlayerChoices("Unassigned",{kind="dispel"},true)) do casterChoices[v[2]]=true end
 check(not casterChoices["TestRogue01-Practice"] and not casterChoices["TestWarlock01-Practice"],"assigned dispeller list lost class filtering")
 local live=a:AssignmentBoard();local revision=live.revision;local sent=#a.sent
+select(f.tables.cleanup[1].controls[1],"TestHealer01-Practice")
 select(f.tables.cleanup[1].target,"player:TestRogue01-Practice")
 check(row("dispel",1).targetPlayer=="TestRogue01-Practice" and row("dispel",1).player=="TestHealer01-Practice","recipient overwrote assigned dispeller")
 check(f.tables.cleanup[1].target:GetText()=="TestRogue01 Practice","recipient label not full display name")

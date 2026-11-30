@@ -101,6 +101,7 @@ local function client(name, bundled)
     env.StaticPopup_Show = function() return {} end
     local a = {}
     for file in io.lines(root.."NauseRaidTools.toc") do
+    file=file:gsub("\r$", "")
         if file:match("%.lua$") and (bundled or not file:match("^SoftRes/")) then assert(loadfile(root..file,"t",env))("NauseRaidTools",a) end
     end
     a.RealShowConfirmation=a.ShowConfirmation

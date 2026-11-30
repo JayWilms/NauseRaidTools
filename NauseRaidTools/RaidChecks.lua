@@ -183,30 +183,46 @@ function A:StartRaidReadyCheck()
     local previous=self.raidReadyCheck;self:RefreshRoster();self:BeginRaidReadyRecord(30)
     local ok,result=self.Client:Call("DoReadyCheck")
     if not ok or result==false then self.raidReadyCheck=previous;self:Print("The client could not start a Ready Check.");return false end
-    self:ScanRaidChecks();return true
+    self:ScanRaidChecks();self:RefreshPrePullCheck();return true
 end
 function A:RaidCheckAnnouncementLines(report)
     local keys={};for key in pairs(report.groups) do keys[#keys+1]=key end;table.sort(keys)
-    local lines={}
+    local lines={};local prefix="[Nause] Raid Check | ";local pending=""
+    local limit=240-#prefix
+    local function append(body)
+        body=self:PlainAnnouncementText(body)
+        if #pending+#body+(pending~="" and 3 or 0)<=limit then
+            pending=pending..(pending~="" and " | " or "")..body;return
+        end
+        if pending~="" then lines[#lines+1]=prefix..pending;pending="" end
+        while #body>limit do
+            local size=limit
+            while size>0 and body:byte(size+1) and body:byte(size+1)>=128 and body:byte(size+1)<192 do size=size-1 end
+            if size<1 then return end
+            lines[#lines+1]=prefix..body:sub(1,size);body=body:sub(size+1)
+        end
+        pending=body
+    end
     for _,key in ipairs(keys) do
-        local group=report.groups[key];local prefix="[Nause] "..group.label..": ";local message=prefix
+        local group=report.groups[key];local label=group.label..": ";local body=label
         for _,name in ipairs(group.names) do
             name=self:FullDisplayName(name)
-            local separator=message==prefix and "" or ", "
-            if #message+#separator+#name>240 then lines[#lines+1]=message;message=prefix;separator="" end
-            message=message..separator..name
+            local separator=body==label and "" or ", "
+            if #body+#separator+#name>limit and body~=label then append(body);body=label;separator="" end
+            body=body..separator..name
         end
-        if message~=prefix then lines[#lines+1]=message end
+        if body~=label then append(body) end
     end
-    if #lines==0 then lines[1]="[Nause] No detected raid readiness issues." end
-    if report.unknown>0 then lines[#lines+1]="[Nause] Buff data unavailable for "..report.unknown.." player(s). Unknown checks are not announced as missing." end
+    if #lines==0 and pending=="" then append("No detected raid readiness issues.") end
+    if report.unknown>0 then append("Buff data unavailable for "..report.unknown.." player(s); not counted as missing.") end
+    if pending~="" then lines[#lines+1]=prefix..pending end
     return lines
 end
 function A:AnnounceRaidCheckIssues()
     if not self:CanControlRaidChecks() then self:Print("Only the group leader or raid assistants can announce raid issues.");return false end
     local lines=self:RaidCheckAnnouncementLines(self:ScanRaidChecks())
     for _,line in ipairs(lines) do
-        if self.demo then self:Print("TEST: "..line)
+        if self.demo then self:Print("TEST: "..(line:gsub("^%[Nause%] ","")))
         else self.Client:Call("C_ChatInfo.SendChatMessage",line,self.Client:InRaid() and "RAID" or "PARTY") end
     end
     return true
@@ -225,6 +241,7 @@ events:SetScript("OnEvent",function(_,event,unit,value)
         for name,token in pairs(A.roster or {}) do A:RaidCheckReadyStatus(name,token) end
         A.raidReadyCheck.finished=true
     end
+    if event=="READY_CHECK" or event=="READY_CHECK_CONFIRM" or event=="READY_CHECK_FINISHED" then A:RefreshPrePullCheck() end
     dirty=true
 end)
 local elapsed=0

@@ -7,11 +7,12 @@ function A:WindowModalOwner(frame)
     if not u then return nil,false end
     local parent
     local modal=frame==u.correction or frame==u.lootReason or frame==u.personalColor or frame==u.itemTools
-        or frame==u.reroll or frame==u.endSession or frame==u.confirmation
+        or frame==u.reroll or frame==u.endSession or frame==u.confirmation or frame==u.settingsUnsaved or frame==u.layoutPreview or frame==u.assignmentAnnouncement
     if frame==u.correction then parent=u.main
     elseif frame==u.lootReason or frame==u.personalColor or frame==u.endSession then parent=u.settingsHub
     elseif frame==u.itemTools then parent=u.lootPanels and u.lootPanels.timer.window
-    elseif frame==u.confirmation then parent=frame.nrtDialogOwner
+    elseif frame==u.settingsUnsaved or frame==u.layoutPreview then parent=u.settingsHub
+    elseif frame==u.confirmation or frame==u.assignmentAnnouncement then parent=frame.nrtDialogOwner
     elseif frame==u.reroll then
         parent=u.main and u.main:IsShown() and u.main or u.lootPanels and u.lootPanels.timer.window
     end
@@ -37,7 +38,7 @@ function A:FocusWindow(frame)
 end
 
 function A:RefreshWindowLayers()
-    if self.nrtLayering then return end
+    if self.nrtLayering or self.nrtBuildingUI then return end
     self.nrtLayering=true
     local stack=self.windowStack or {}
     local present={}
@@ -100,6 +101,7 @@ function A:RefreshWindowLayers()
         end
     end
     self.nrtLayering=false
+    if self.ApplyUITextSize then self:ApplyUITextSize() end
     if self.PositionBuffReminderClicks then self:PositionBuffReminderClicks() end
 end
 
@@ -111,7 +113,9 @@ end
 
 -- Personal layout is deliberately separate from shared raid profiles/state.
 function A:WindowLayoutStore()
-    self:InitStorage()
+    -- Called on every drag/resize frame. Only initialise the local layout
+    -- tables here; full settings validation/history pruning belongs to startup.
+    if type(NauseRaidToolsDB)~="table" then self:InitStorage() end
     local db=NauseRaidToolsDB
     if type(db.windowLayouts)~="table" then db.windowLayouts={} end
     local character=self.me or "local"
@@ -241,7 +245,11 @@ end
 
 -- Dimensions are UI units; resizing never changes text or icon scale.
 local policies={
-    NauseRaidToolsMyAssignments={400,280,340,200,600,600,"middle",true},
+    NauseReservationBrowser={850,650,820,580,1100,900,"middle",true},
+    NausePugSessionSetup={850,650,820,580,1100,900,"middle",true},
+    NausePugRollTable={850,650,820,580,1100,900,"middle",true},
+    NausePugAwards={850,650,820,580,1100,900,"middle",true},
+    NauseRaidToolsMyAssignments={400,280,240,200,600,600,"middle",true},
     NauseRaidToolsResponses={760,380,680,380,900,475,"responses"},
     NauseRaidToolsMain={1100,640,1000,560,1300,800,"voting"},
     NauseRaidToolsTrade={820,440,680,300,960,620,"loot",true},
@@ -255,6 +263,12 @@ local compactPolicies={
     NauseRaidToolsMain={740,530,620,460,740,530,"voting"},
     NauseRaidToolsTimer={380,250,320,180,480,380,"timer",true},
 }
+function A:LayoutPreviewDimensions(kind,mode)
+    local names={response="NauseRaidToolsResponses",voting="NauseRaidToolsMain",timer="NauseRaidToolsTimer"}
+    local name=names[kind];if not name or (mode~="Full" and mode~="Compact") then return end
+    local policy=mode=="Compact" and compactPolicies[name] or policies[name]
+    return policy[1],policy[2]
+end
 function A:WindowPolicy(frame)
     for _,entry in ipairs(self.windowFrames or {}) do
         if entry.frame==frame then
@@ -356,6 +370,7 @@ function A:UpdateWindowMove(frame)
     local left=math.max(0,math.min(sw-w,drag.left+(x-drag.x)/scale))
     local top=math.max(0,math.min(sh-h,drag.top+(drag.y-y)/scale))
     frame:ClearAllPoints();frame:SetPoint("TOPLEFT",UIParent,"TOPLEFT",left,-top)
+    if self.ui and frame==self.ui.buffReminders then frame.nrtBuffClickLayoutPending=true end
 end
 function A:FinishWindowMove(frame,name)
     if not frame.nrtMoving then return end
@@ -370,6 +385,7 @@ function A:ClampWindowPosition(frame)
     local sw,sh,w,h=UIParent:GetWidth(),UIParent:GetHeight(),frame:GetWidth(),frame:GetHeight()
     x=math.max(0,math.min(sw-w,x));y=math.max(0,math.min(sh-h,y))
     frame:ClearAllPoints();frame:SetPoint("TOPLEFT",UIParent,"TOPLEFT",x,-y)
+    if self.ui and frame==self.ui.buffReminders then frame.nrtBuffClickLayoutPending=true end
 end
 function A:DefaultWindowPosition(frame)
     local p=self:WindowPolicy(frame)
@@ -394,6 +410,8 @@ function A:DefaultWindowPosition(frame)
     self:ClampWindowPosition(frame)
 end
 local resetWindowLabels={
+    NauseReservationBrowser="SoftRes Reservations",NausePugSessionSetup="SoftRes Overview",
+    NausePugRollTable="SoftRes Rolls",NausePugAwards="SoftRes Awards",
     NauseRaidToolsBuffReminders="Assigned Buff Reminders",
     NauseRaidToolsResponses="Response Window",NauseRaidToolsMain="Voting Window",
     NauseRaidToolsTrade="Loot Window",NauseRaidToolsTimer="Timer Window",
@@ -416,6 +434,7 @@ function A:ResetOneWindowLayout(name)
             local frame=entry.frame
             self:FinishWindowMove(frame,name)
             self:WindowLayoutStore()[name]=nil
+            if frame.srPage then self:WindowLayoutStore().softResManagerSize=nil end
             if name=="NauseRaidToolsRaidChecks" then self:WindowLayoutStore().raidCheckHeight=nil end
             local policy=self:WindowPolicy(frame)
             if policy then self:ResizeReadableWindow(frame,policy[1],policy[2]) end
@@ -432,7 +451,7 @@ end
 
 function A:ResetWindowLayout()
     local store=self:WindowLayoutStore()
-    store.raidCheckHeight=nil
+    store.raidCheckHeight=nil;store.softResManagerSize=nil
     for _,entry in ipairs(self.windowFrames or {}) do store[entry.name]=nil end
     self:RestoreWindowLayouts()
     self:Render()
@@ -449,6 +468,7 @@ function A:LayoutReadableWindow(frame)
         if width then object:SetWidth(width) end
         if height then object:SetHeight(height) end
     end
+    if frame.srPage and self.SoftRes and self.SoftRes.LayoutManagerWindow then self.SoftRes:LayoutManagerWindow(frame);return end
     if frame==u.myAssignments then self:RenderMyAssignments();return end
     if frame==u.settingsHub then self:LayoutSettings();return end
     if frame==u.lootTimers.window then self:LayoutLootTimer();return end
@@ -491,8 +511,9 @@ function A:LayoutReadableWindow(frame)
         cols[5][3]=w-65-cols[5][2]
         frame.title:SetWidth(w-60);u.historyScope:SetWidth(w-60)
         place(u.historySearch,20,98,math.min(560,w-60),26)
-        place(u.historyMine,20,132,165,26)
-        place(u.historyGuildBank,195,132,165,26)
+        place(u.historyAll,20,132,105,26)
+        place(u.historyMine,135,132,105,26)
+        place(u.historyGuildBank,250,132,110,26)
         place(u.historySync,w-170,h-50,130,28)
         place(u.historyExport,w-300,h-50,120,28)
         place(u.historyDelete,20,h-50,170,28)

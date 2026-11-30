@@ -1,7 +1,7 @@
 local _, namespace = ...
 local S = namespace.SoftRes or namespace
 local A=S.base
-local cacheFields={"catalogue","catalogueJobs","cataloguePosition","catalogueDB","cataloguePending","catalogueRevision","catalogueError","catalogueRetryAt","browserCache","browserCacheCount","browserOptionCache","browserDraft","browserOriginal","browserSession","browserViewSession","browserInstance","browserBoss","browserPage","browserMode","browserSidebarDefaulted","browserListKey","browserItemOffset","browserSearchReturnMode","setupItemPending","setupSelection","setupInstances","setupKnown","setupLevels","setupLevelFilter","setupPage","atlasLibrary","selectedPugLoot","selectedAward","awardFilter","awardViewSession","awardScrollOffset","awardListKey","rollScrollKey","rollScrollOffset","collector","inventory","deliveryView","paintSignatures","lootPaint","countdownPaint","shownLeaderKey","shownRollKey","localRollKey","localRollCount","localRollChoice","pendingRequest","lastReservationAck","requestStatus","requestResults","replyLimits","chatLimits","chatSerial","sentSID","sentPublic","syncDue","syncTargets","streamSequence","localLootSeq","rosterFilter","receivedSequence","nextRecovery","endedByLeader","lastEnded","syncLimits","popupSessions","catalogueHostSID","hostCatalogueSerial","hostCatalogueRequest","hostCatalogueWaiting","hostCatalogueSession","hostCatalogueQueue","hostCatalogueTargets","hostCatalogueLimits","sessionDiscoveryAt","sessionDiscoveryStatus","snapshotValidationError","snapshotValidationNotice"}
+local cacheFields={"catalogueSelectedInstances","catalogueReadyItems","cataloguePaintDue","catalogue","catalogueJobs","cataloguePosition","catalogueDB","cataloguePending","catalogueRevision","catalogueError","catalogueRetryAt","browserCache","browserCacheCount","browserOptionCache","browserDraft","browserOriginal","browserSession","browserViewSession","browserInstance","browserBoss","browserPage","browserMode","browserSidebarDefaulted","browserListKey","browserItemOffset","browserSearchReturnMode","setupItemPending","setupSelection","setupInstances","setupKnown","setupLevels","setupLevelFilter","setupPage","atlasLibrary","selectedPugLoot","selectedAward","awardFilter","awardViewSession","awardScrollOffset","awardListKey","rollScrollKey","rollScrollOffset","collector","inventory","deliveryView","paintSignatures","lootPaint","countdownPaint","shownLeaderKey","shownRollKey","localRollKey","localRollCount","localRollChoice","pendingRequest","lastReservationAck","requestStatus","requestResults","replyLimits","chatLimits","chatSerial","sentSID","sentPublic","syncDue","syncTargets","streamSequence","localLootSeq","rosterFilter","receivedSequence","nextRecovery","endedByLeader","lastEnded","syncLimits","popupSessions","catalogueHostSID","hostCatalogueSerial","hostCatalogueRequest","hostCatalogueWaiting","hostCatalogueSession","hostCatalogueQueue","hostCatalogueTargets","hostCatalogueLimits","sessionDiscoveryAt","sessionDiscoveryStatus","snapshotValidationError","snapshotValidationNotice"}
 local baseFields={"me","leader","roster","demo","groupTest","gameLeader","rev","renderSession","selectedTracked","selectedLootKey"}
 local function capture(object,keys)
     local values={};for _,key in ipairs(keys) do values[key]={value=object[key]};object[key]=nil end;return values
@@ -14,7 +14,7 @@ function S:Save(...) if self.test then self:Render();return end;return save(self
 function S:Publish(...) if self.test and not self.testGroup then self:Render();return end;return publish(self,...) end
 function S:Send(...) if self.test and not self.testGroup then return false end;return send(self,...) end
 function S:FlushSync(...) if self.test and not self.testGroup then return end;return flush(self,...) end
-function S:Announce(message,channel) if self.test then self:Print((self.testGroup and "GROUP TEST: " or "SOLO TEST: ")..message);return end;return announce(self,message,channel) end
+function S:Announce(message,channel) if self.test then self:Print((self.testGroup and "GROUP TEST: " or "SOLO TEST: ")..A:PlainAnnouncementText(message));return end;return announce(self,message,channel) end
 local library=A.ItemLibrary
 function A:ItemLibrary() if S.test then return S.testLibrary end;return library(self) end
 local presentation=S.PlayerPresentation
@@ -76,15 +76,9 @@ function S:TestContentItems(selected)
         if type(name)=="table" then name=name.name end
         if type(name)~="string" or name=="" then name="Item "..id end
         local supplied=invoke(self.testLibrary,"GetLink",id)
-        local link=A:EquipmentLink(supplied)
-        if link and tonumber(link:match("item:(%d+)"))~=id then link=nil end
-        if not link then
-            -- Providers can return only "[Item Name]" while native link data
-            -- is unavailable. A truthy string is not necessarily a hyperlink.
-            local label=name:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("[%[%]|%c]","")
-            if label=="" then label="Item "..id end
-            link="|cffffffff|Hitem:"..id.."::::::::|h["..label.."]|h|r"
-        end
+        local link=self:ReservationItemText(id,supplied,name)
+        -- Even before cache data is ready the link keeps a valid item identity.
+        name=link:match("|h%[(.-)%]|h") or name
         items[#items+1]={id=id,name=name,link=link}
     end
     return items
@@ -288,6 +282,7 @@ end)
 
 local setupRender=S.RenderSessionSetup
 function S:RenderSessionSetup(...)
-    setupRender(self,...)
-    if self.sessionSetup and self.test and not self.testSetup and self:IsHost() then self.sessionSetup.status:SetText((self.testGroup and "GROUP TEST · " or "SOLO TEST · ")..self.sessionSetup.status:GetText()) end
+    local rendered=setupRender(self,...)
+    if rendered and self.sessionSetup and self.test and not self.testSetup and self:IsHost() then self.sessionSetup.status:SetText((self.testGroup and "GROUP TEST · " or "SOLO TEST · ")..self.sessionSetup.status:GetText()) end
+    return rendered
 end

@@ -2,11 +2,11 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current testing build: 0.12.0-alpha.108**, protocol 19. SoftRes is now bundled: one addon folder and one version number.
+**Current testing build: 0.12.0-alpha.124**, protocol 19. SoftRes is now bundled: one addon folder and one version number.
 
 ## Download and install
 
-[Download alpha.108](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-alpha.108-install.zip)
+[Download alpha.124](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-alpha.124-install.zip)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
@@ -43,7 +43,11 @@ Loot and Response/Voting item lists use scrollbars. My Assignments has compact i
 
 Tests are available through Settings > Advanced. Solo tests use simulated loot and players; group tests share with real members. Assignment Test Raid uses the ten Molten Core bosses. Test activity is isolated from live loot/history.
 
-All **34 automated suites passed**, including unified addon loading, simplified commands, shared LC/SR sessions, catalogue sync, assignments, recovery and buff reminders. The installation ZIP was extracted and checked separately. Native in-game testing remains necessary, especially real trades, recovery and click-to-buff.
+All **46 automated suites passed**, including unified addon loading, simplified commands, shared LC/SR sessions, catalogue sync, assignments, recovery and buff reminders. The installation ZIP was extracted and checked separately. Native in-game testing remains necessary, especially real trades, recovery and click-to-buff.
+
+Recent builds reduce repeated storage/history cleanup, let Auto Invite sleep when idle, avoid stationary buff-reminder and hidden Settings redraws, and refresh SoftRes Overview on data changes. The saved invite keyword is shown separately from an unsaved draft. SoftRes navigation follows Overview > Reservations > Loot > Rolls > Awards > Timer.
+
+Group changes, native trade evidence and full-raid load still require in-game testing; a passing simulation is not a native client compatibility claim.
 
 ## Development
 

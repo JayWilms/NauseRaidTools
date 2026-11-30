@@ -65,7 +65,7 @@ for index,a in ipairs(clients) do
   return others[n]
  end
  a._env.IsInRaid=function() return false end
- a:RefreshRoster();a.leader=names[2];a.state={id="party-lc",items={},master=names[2]};a:ResetTestTransport()
+ a:RefreshRoster();a:BuildUI();a.leader=names[2];a.state={id="party-lc",items={},master=names[2]};a:ResetTestTransport()
 end
 assert(assistant:EditAssignment("raidName",{name="Party plan with LC present"}));pump()
 assert(host:AssignmentBoard().raidName=="Party plan with LC present" and member:AssignmentBoard().raidName=="Party plan with LC present","party sharing with LC state failed")
@@ -87,8 +87,15 @@ assert(assistant:SetSimpleAssignmentCell({kind="banish",marker=7},"player",names
 assert(member:MarkerBoardRow(member:AssignmentBoard(),"raid","banish",7).player==names[3],"banish marker delta was rejected")
 assert(assistant:SetSimpleAssignmentCell({kind="sheep",marker=5},"player",names[4]));pump()
 assert(assistant:SetSimpleAssignmentCell({kind="buff",buff="fortitude"},"player",names[2]));pump()
-assert(assistant:SetSimpleAssignmentCell({kind="buff",buff="fortitude"},"coverage","5-8"));pump()
-assert(member:MarkerBoardRow(member:AssignmentBoard(),"raid","buff",nil,nil,"fortitude").target=="5-8","buff coverage delta did not converge")
+assert(member:MarkerBoardRow(member:AssignmentBoard(),"raid","buff",nil,nil,"fortitude").target=="raid","raid buff assignment delta did not converge")
+local originalClass=host._env.UnitClass
+host._env.UnitClass=function(unit)
+    if host:Name(unit)==names[1] then return "Paladin","PALADIN" end
+    return originalClass(unit)
+end
+assert(host:EditAssignment("boardCell",{kind="buff",buff="kings",slot=2,value=names[1],encounter="raid"}));pump()
+host._env.UnitClass=originalClass
+assert(member:MarkerBoardRow(member:AssignmentBoard(),"raid","buff",nil,nil,"kings",nil,2).target=="class:WARRIOR","class blessing delta did not converge")
 assert(member:MarkerBoardRow(member:AssignmentBoard(),"raid","sheep",5).player==names[4],"sheep marker did not converge")
 -- Group-cleanup slots and tranqs must survive deltas, full sync and boss overrides.
 assert(assistant:SetSimpleAssignmentCell({kind="tranq",marker=8},"player",names[5]));pump()
@@ -96,11 +103,9 @@ assert(assistant:SetSimpleAssignmentCell({kind="dispel",slot=1},"player",names[2
 assert(assistant:SetSimpleAssignmentCell({kind="dispel",slot=1},"coverage","3-4"));pump()
 assert(assistant:SetSimpleAssignmentCell({kind="decurse",slot=4},"player",names[4]));pump()
 assert(assistant:SetSimpleAssignmentCell({kind="decurse",slot=4},"coverage","7-8"));pump()
-assert(assistant:SetSimpleAssignmentCell({kind="buff",buff="fortitude"},"coverage","5-6"));pump()
 assert(member:MarkerBoardRow(member:AssignmentBoard(),"raid","tranq",8).player==names[5],"hunter tranq delta failed")
 assert(member:MarkerBoardRow(member:AssignmentBoard(),"raid","dispel",nil,nil,nil,nil,1).target=="3-4","dispel group pair delta failed")
 assert(member:MarkerBoardRow(member:AssignmentBoard(),"raid","decurse",nil,nil,nil,nil,4).target=="7-8","decurse slot delta failed")
-assert(member:MarkerBoardRow(member:AssignmentBoard(),"raid","buff",nil,nil,"fortitude").target=="5-6","buff group pair delta failed")
 member.assignmentBoard=nil;now=now+4;member:RefreshAssignments(true);pump()
 assert(member:MarkerBoardRow(member:AssignmentBoard(),"raid","dispel",nil,nil,nil,nil,1).target=="3-4","cleanup slot lost in full sync")
 assert(assistant:EditAssignment("encounterAdd",{name="Cleanup boss"}));pump()
@@ -170,7 +175,7 @@ assert(host:EndAssignmentTest());pump()
 assert(not member:AssignmentBoard().test and not assistant:AssignmentBoard().test,"test end did not reach members")
 assert(host.Encode(host:AssignmentPlan(host:AssignmentBoard()))==host.Encode(previous),"ending test did not restore original jobs")
 local endedEpoch=member:AssignmentBoard().epoch
-member:Packet(names[1],{kind="raidAssignments7",protocol=member.protocol,op="state",data=oldTest},"PARTY")
+member:Packet(names[1],{kind="raidAssignments10",protocol=member.protocol,op="state",data=oldTest},"PARTY")
 assert(not member:AssignmentBoard().test and member:AssignmentBoard().epoch==endedEpoch,"retired test snapshot returned after test ended")
 -- A host reload during testing uses a fresh epoch and the previous saved normal plan.
 assert(host:OpenAssignmentTest());pump();local testEpoch=host:AssignmentBoard().epoch
@@ -178,6 +183,43 @@ host.assignmentBoard=nil;host.assignmentTestRestore=nil
 local restored=host:AssignmentBoard();assert(not restored.test and restored.epoch>testEpoch,"reload revived a test or reused its epoch")
 host:PublishAssignments();pump();assert(not member:AssignmentBoard().test and member:AssignmentBoard().epoch==restored.epoch,"reload recovery did not replace remote test")
 local malformed=host:AssignmentPlan();malformed.test="yes";assert(not host:CleanAssignmentPlan(malformed),"invalid test marker accepted")
+-- Raid-wide buff edits and repeatable group-healing edits share via paced deltas.
+assert(not host:ApplyAssignmentEdit("boardAdd",{kind="buff",buff="fortitude",encounter="raid"}))
+assert(assistant:EditAssignment("boardCell",{kind="buff",buff="fortitude",field="player",value=names[2],encounter="raid"}));pump()
+local primary=member:MarkerBoardRow(member:AssignmentBoard(),"raid","buff",nil,nil,"fortitude")
+assert(primary and primary.player==names[2] and member:AssignmentBuffTargetLabel(primary)=="Whole Raid","raid buff primary did not converge")
+assert(assistant:EditAssignment("boardAdd",{kind="healer",role="group",encounter="raid"}));pump()
+assert(assistant:EditAssignment("boardCell",{kind="healer",role="group",slot=1,field="player",value=names[2],encounter="raid"}));pump()
+assert(assistant:EditAssignment("boardCell",{kind="healer",role="group",slot=1,field="coverage",value="1-2",encounter="raid"}));pump()
+local function groupRow(scope)
+ return member:MarkerBoardRow(member:AssignmentBoard(),scope,"healer",0,nil,nil,nil,1,"group")
+end
+assert(groupRow(encounter) and groupRow(encounter).target=="1-2","group healer not inherited through native transport")
+assert(assistant:EditAssignment("boardCell",{kind="healer",role="group",slot=1,field="coverage",value="3-4",encounter=encounter}));pump()
+assert(groupRow(encounter).target=="3-4" and groupRow("raid").target=="1-2","group healer boss override did not converge")
+assert(assistant:EditAssignment("boardRemove",{kind="healer",role="group",slot=1,encounter=encounter}));pump()
+assert(not groupRow(encounter) and groupRow("raid"),"native removal revived inherited group healing")
+member.assignmentBoard=nil;now=now+4;member:RefreshAssignments(true);pump()
+assert(not groupRow(encounter) and groupRow("raid"),"snapshot lost group-healing suppression")
+-- Ordered kicks retain their individual positions through assistant edits and full snapshots.
+assert(assistant:EditAssignment("boardCell",{kind="interrupt",marker=8,rotation=1,field="player",value=names[4],encounter="raid"}));pump()
+assert(assistant:EditAssignment("boardCell",{kind="interrupt",marker=8,rotation=2,field="player",value=names[1],encounter="raid"}));pump()
+local function kick(position,scope)
+ return member:MarkerBoardRow(member:AssignmentBoard(),scope or "raid","interrupt",8,nil,nil,nil,nil,nil,position)
+end
+assert(kick(1).player==names[4] and kick(2).player==names[1] and kick(2).rotation==2,"native second kick replaced the first")
+assert(assistant:EditAssignment("boardAdd",{kind="interrupt",marker=8,encounter="raid"}));pump()
+assert(kick(3) and kick(3).player=="","native Add Player failed")
+assert(assistant:EditAssignment("boardCell",{kind="interrupt",marker=8,rotation=2,field="player",value=names[3],encounter=encounter}));pump()
+assert(kick(2,encounter).player==names[3] and kick(2).player==names[1],"native boss kick override changed default")
+assert(assistant:EditAssignment("boardRemove",{kind="interrupt",marker=8,rotation=3,encounter=encounter}));pump()
+assert(not kick(3,encounter) and kick(3),"native boss rotation removal revived a default")
+member.assignmentBoard=nil;now=now+4;member:RefreshAssignments(true);pump()
+assert(kick(2).player==names[1] and kick(2,encounter).player==names[3] and not kick(3,encounter),"full snapshot lost kick positions or suppression")
+local personal=member:PersonalAssignmentEntries(member:AssignmentBoard(),names[3],encounter)
+local foundSecond=false
+for _,entry in ipairs(personal) do if entry.row and entry.row.kind=="interrupt" and entry.row.marker==8 then foundSecond=member:PersonalAssignmentLabel(entry,member:AssignmentBoard(),false)=="Interrupt 2nd" end end
+assert(foundSecond,"remote player cannot see their second kick position")
 -- Raid groups use the same shared test path; a leadership change retires the old test.
 for index,a in ipairs(clients) do
  local name=names[index]

@@ -4,6 +4,14 @@ local function move(object,parent,x,y,width,height)
     if width then object:SetWidth(width) end
     if height then object:SetHeight(height) end
 end
+local function positionHeight(self,p)
+    if p.object.nrtSettingsHelp==true then
+        local large=self.UITextSize and self:UITextSize()=="Large"
+        p.object:SetMaxLines(large and 3 or 2)
+        if large then return 46 end
+    end
+    return p.height
+end
 local pageOrder={"Session","Raid Tools","Loot Configuration","Responses","Council","Alerts","Announcements","Display","Profiles","Advanced"}
 local pageDescriptions={["Raid Tools"]="Check group readiness and manage raid assignments.",["Loot Configuration"]="Choose what is collected, who receives automatic assignments and why.",Session="Manage this raid and its pre-raid checks.",Responses="Configure raid choices and personalise your colours.",Council="Assign loot authority and set council voting rules.",Alerts="Control trade-expiry warnings and sounds.",Announcements="Choose which loot events appear in Raid chat.",Display="Personal window layout and opening preferences.",Profiles="Reuse your raid configuration.",Advanced="Check addon versions, session recovery and diagnostics."}
 local togglePath="Interface\\AddOns\\NauseRaidTools\\Assets\\"
@@ -30,6 +38,7 @@ local function switchValue(control,on)
     control.knob:SetAlpha(enabled and 1 or .4)
     control:GetFontString():SetTextColor(enabled and .78 or .40,enabled and .80 or .42,enabled and .84 or .46)
 end
+function A:StyleSettingsToggle(control) switch(control) end
 function A:SetSettingsToggle(control,on) switchValue(control,on) end
 function A:BindSettingsDropdown(control,choices,action,button,width)
     local function toggle() self:OpenSettingsDropdown(control,type(choices)=="function" and choices() or choices,action,width) end
@@ -183,17 +192,27 @@ function A:RenderCouncilMemberRows()
     local count=#names+(draft and 1 or 0)
     local width=u.settingsHub:GetWidth()-260
     local hasRoster=next(self.roster or {})~=nil
-    local function at(control,x,y,w)
-        control:ClearAllPoints();control:SetPoint("TOPLEFT",x,-y);control:SetSize(w,28)
+    local function at(control,x,y,w,height)
+        height=height or 28
+        if u.settingsPositions then
+            local p=control.nrtCouncilPosition
+            if not p then
+                p={object=control,parent=u.councilSettingsContent,dynamic=true}
+                control.nrtCouncilPosition=p;u.settingsPositions[#u.settingsPositions+1]=p
+            end
+            p.x,p.y,p.width,p.height,p.active=x,y,w,height,control:IsShown()
+        end
+        control:ClearAllPoints();control:SetPoint("TOPLEFT",x,-y);control:SetSize(w,height)
     end
     for i,r in ipairs(u.councilRows) do
         local visible=i<=count
         r.member=names[i]
         r.memberPicker:SetShown(visible);r.remove:SetShown(visible)
+        if r.memberPicker.nrtCouncilPosition then r.memberPicker.nrtCouncilPosition.active=visible;r.remove.nrtCouncilPosition.active=visible end
         if visible then
             at(r.memberPicker,0,225+(i-1)*44,width-105)
             at(r.remove,width-90,225+(i-1)*44,90)
-            r.memberPicker:SetText(r.member and (r.member..(not self.roster[r.member] and " (Not in group)" or "")) or "Select raid member")
+            r.memberPicker:SetText(r.member and (self:PlayerLabel(r.member)..(not self.roster[r.member] and " (Not in group)" or "")) or "Select raid member")
             r.memberPicker:SetEnabled(editable and hasRoster)
             r.remove:SetEnabled(editable and (r.member~=nil or #names>0))
         end
@@ -201,7 +220,7 @@ function A:RenderCouncilMemberRows()
     local bottom=225+count*44
     at(u.addCouncilMember,0,bottom,200)
     u.addCouncilMember:SetEnabled(editable and hasRoster and not draft and #names<40)
-    u.councilRowsHelp:ClearAllPoints();u.councilRowsHelp:SetPoint("TOPLEFT",0,-bottom-42);u.councilRowsHelp:SetWidth(width)
+    at(u.councilRowsHelp,0,bottom+42,width,38)
     local delta=bottom+100-680
     for _,p in ipairs(u.councilRulesPositions or {}) do p.y=p.councilBaseY+delta end
     u.councilSettingsContent:SetHeight(1090+delta)
@@ -239,7 +258,7 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     u.settingsSidebarDivider:SetWidth(1);u.settingsSidebarDivider:SetColorTexture(.14,.15,.17,1)
     local function position(object,parent,x,y,width,height)
         object:SetParent(parent)
-        u.settingsPositions[#u.settingsPositions+1]={object=object,x=x,y=y,width=width,height=height}
+        u.settingsPositions[#u.settingsPositions+1]={object=object,parent=parent,x=x,y=y,width=width,height=height}
     end
     local function label(parent,value,y)
         local t=text(parent,value,14,0,-y,690);position(t,parent,0,y,function(w) return w end,22);return t
@@ -251,17 +270,24 @@ function A:BuildSettingsUI(u,window,text,button,edit)
         return line
     end
     local function section(parent,value,y)
-        local heading=label(parent,value,y)
-        local line=y>0 and divider(parent,y-18) or nil
-        u.settingsSections[#u.settingsSections+1]={parent=parent,heading=heading,line=line,y=y}
-        return heading
+        local group=A:CreateSettingsSection(parent,value,text,button)
+        group.open=true
+        group.header:SetScript("OnClick",function()
+            A:CloseSettingsDropdown();group.open=not group.open
+            u.settingsLayoutKey=nil;A:LayoutSettings()
+        end)
+        position(group.header,parent,0,y,function(w) return w end,36)
+        group.position=u.settingsPositions[#u.settingsPositions];group.position.sectionHeader=true
+        group.parent=parent;group.heading=group.title
+        u.settingsSections[#u.settingsSections+1]=group
+        return group.title
     end
     local function description(parent,value,y)
         local t=text(parent,value,11,0,-y,690);t:SetJustifyV("TOP");position(t,parent,0,y,function(w) return w end,38);return t
     end
     local function row(parent,title,help,y,control,width)
         local titleText=text(parent,title,12,0,-y,450)
-        local helpText=text(parent,help,11,0,-y-20,450);helpText:SetTextColor(0.58,0.61,0.66);helpText:SetHeight(30);helpText:SetMaxLines(2)
+        local helpText=text(parent,help,11,0,-y-20,450);helpText:SetTextColor(0.58,0.61,0.66);helpText:SetHeight(30);helpText:SetMaxLines(3);helpText.nrtSettingsHelp=true
         position(titleText,parent,0,y,function(w) return w-220 end,18)
         position(helpText,parent,0,y+20,function(w) return w-220 end,32)
         position(control,parent,function(w) return w-(width or 180) end,y+3,width or 180,26)
@@ -307,7 +333,7 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     u.start:SetScript("OnClick",function() A:ShowLootCouncilStart() end)
     u.softResStart=button(session,"SoftRes",0,0,180,function()
         local sr=type(NauseSoftReserve)=="table" and NauseSoftReserve
-        if not sr then A:Print("Enable Nause Soft Reserve to start a SoftRes run.");return end
+        if not sr then A:Print("SoftRes is unavailable. Check that the complete NauseRaidTools folder is installed.");return end
         if sr.session then sr:Show() else local ok,why=sr:ShowPugSetup();if why then sr:Print(why) end end
     end)
     u.resume:SetText("Resume Saved")
@@ -346,7 +372,7 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     local keyword=CreateFrame("Frame",nil,raidTools);keyword:SetSize(200,26)
     u.autoInviteKeyword=edit(keyword,0,0,114,"");u.autoInviteKeyword.hint:Hide();u.autoInviteKeyword:SetMaxLetters(32)
     local function saveKeyword()
-        if A:SetAutoInviteSetting("keyword",u.autoInviteKeyword:GetText()) then u.autoInviteKeyword:ClearFocus() end
+        if A:SetAutoInviteSetting("keyword",u.autoInviteKeyword:GetText()) then u.autoInviteKeyword:ClearFocus();A:SettingsFeedback("Whisper keyword saved.","Raid Tools") end
     end
     u.autoInviteSave=button(keyword,"Save",122,0,78,saveKeyword)
     u.autoInviteKeyword:SetScript("OnEnterPressed",saveKeyword)
@@ -408,6 +434,7 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     u.lootOpen=button(display,"",0,0,76,function() A:SetLootWindowAutoOpen(not A:LootWindowAutoOpen()) end);switch(u.lootOpen)
     row(display,"Loot Window Auto-Open","Open your Loot window when new tracked loot arrives. Tracking continues when disabled.",420,u.lootOpen,76)
     section(display,"Window Layout Modes",510)
+    u.layoutPreviewButtons={}
     for i,kind in ipairs({"response","voting","timer"}) do
         local control=button(display,"Full",0,0,180,function() end)
         u[kind.."LayoutPicker"]=control
@@ -417,8 +444,21 @@ function A:BuildSettingsUI(u,window,text,button,edit)
             or kind=="voting" and "Compact shows the ballot table, with gear and history available for the selected candidate."
             or "Compact shows the item and trade timer."
         row(display,title,help,550+(i-1)*73,control,180)
+        local preview=button(display,"Preview Layout",0,0,180,function() A:ShowLayoutPreview(kind) end)
+        u.layoutPreviewButtons[kind]=preview
+        position(preview,display,function(w) return w-180 end,586+(i-1)*73,180,26)
     end
-    display:SetHeight(783)
+    section(display,"Minimap",800)
+    u.minimapButtonToggle=button(display,"",0,0,76,function()
+        A:SetMinimapButtonVisible(not A:MinimapButtonSettings().visible)
+    end);switch(u.minimapButtonToggle)
+    row(display,"Show Minimap Button","Left-click opens the main menu. Right-click opens Settings. Drag to reposition.",840,u.minimapButtonToggle,76)
+    for _,entry in ipairs(u.settingsPositions) do if entry.parent==display then entry.y=entry.y+132 end end
+    section(display,"Text Size",0)
+    u.textSizePicker=button(display,"Normal",0,0,180,function() end)
+    dropdown(u.textSizePicker,{{"Small","Small"},{"Normal","Normal"},{"Large","Large"}},function(size) A:SetUITextSize(size) end)
+    row(display,"Addon Text Size","Personal to this character. Changes text across NRT; icons and window scale stay unchanged.",40,u.textSizePicker,180)
+    display:SetHeight(1062)
     local alerts=u.settingsPages.Alerts.content
     section(alerts,"Trade-Expiry Warnings",0)
     description(alerts,"Warnings go to the raid leader, Master Looter and item holder.",30)
@@ -431,16 +471,16 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     section(alerts,"Warning Timing",254)
     row(alerts,"Early warning","Minutes remaining. Default: 15.",292,u.warningEarly,100)
     row(alerts,"Urgent warning","Minutes remaining. Must be lower than the early warning. Default: 5.",365,u.warningUrgent,100)
-    u.warningApply=button(alerts,"Apply thresholds",0,0,180,function() local c=A:WarningSettings();c.early=(tonumber(u.warningEarly:GetText()) or -1)*60;c.urgent=(tonumber(u.warningUrgent:GetText()) or -1)*60;A:ApplyWarningSettings(c);u.warningEarly:ClearFocus();u.warningUrgent:ClearFocus() end)
+    u.warningApply=button(alerts,"Apply Thresholds",0,0,180,function() local c=A:WarningSettings();c.early=(tonumber(u.warningEarly:GetText()) or -1)*60;c.urgent=(tonumber(u.warningUrgent:GetText()) or -1)*60;if A:ApplyWarningSettings(c) then u.warningEarly:ClearFocus();u.warningUrgent:ClearFocus();A:SettingsFeedback("Warning thresholds applied.","Alerts") end end)
     position(u.warningApply,alerts,function(w) return w-180 end,446,180,28)
     description(alerts,"Each threshold alerts once per item copy. Unknown or stale timers do not count down.",498);alerts:SetHeight(560)
     local announcements=u.settingsPages.Announcements.content
-    section(announcements,"Raid Chat",0)
+    section(announcements,"Loot Council Announcements",0)
     u.announcementToggles={}
     for i,option in ipairs({
         {"tracked","Tracked for Council","Announce items when they first become available for council."},
         {"responses","Responses Open","Announce when the Master Looter opens or reopens responses."},
-        {"awards","Item Awards","Announce winners and award corrections for council loot."},
+        {"awards","Item Awards","Announce winners, responses and configured automatic-award reasons."},
     }) do
         local key=option[1]
         local control=button(announcements,"",0,0,76,function()
@@ -479,20 +519,16 @@ function A:BuildSettingsUI(u,window,text,button,edit)
         u.councilRulesPositions[#u.councilRulesPositions+1]=p
     end
     local responses=u.settingsPages.Responses.content
-    u.responseSectionOpen={timing=true,raid=true,personal=true}
+    u.responseSectionOpen={timing=true,raid=true,personal=true,preview=true}
     u.responseSections={}
     local function responseSection(key,title,access)
-        local group={}
-        group.header=button(responses,"",0,0,690,function()
+        local group=A:CreateSettingsSection(responses,title,text,button,function()
             A:CloseSettingsDropdown()
             u.responseSectionOpen[key]=not u.responseSectionOpen[key]
             u.settingsLayoutKey=nil;A:LayoutSettings()
         end)
-        group.title=text(group.header,title,14,12,-9,380)
         group.access=text(group.header,access,11,0,-11,200)
         group.access:SetJustifyH("RIGHT");group.access:SetTextColor(.66,.69,.74)
-        group.arrow=button(group.header,"",0,0,28,function() group.header:Click() end)
-        group.body=CreateFrame("Frame",nil,responses)
         u.responseSections[key]=group
         return group.body
     end
@@ -512,9 +548,14 @@ function A:BuildSettingsUI(u,window,text,button,edit)
         r.down=button(raid,"v",0,0,22,function() A:EditResponse(i,"move",1) end)
         self:StyleRailArrow(r.up,-1);self:StyleRailArrow(r.down,1)
         r.label=edit(raid,0,0,180,"");r.label:SetMaxLetters(18);r.label.hint:Hide()
-        r.label:SetScript("OnTextChanged",function() if A.ui and A.ui.responsePreview then A:RenderSettingsPreview() end end)
+        r.label:SetScript("OnTextChanged",function() if A.ui and A.ui.responsePreview then A:RenderSettingsPreview();A:RefreshSettingsContext() end end)
         r.label:SetScript("OnEnterPressed",function() r.save:Click() end)
-        r.save=button(raid,"Rename",0,0,60,function() local v=A:ResponseOptions()[i];if v then A:EditResponse(i,"update",{label=r.label:GetText(),color=v.color}) end;r.label:ClearFocus();A:RenderSettings() end)
+        r.save=button(raid,"Rename",0,0,60,function()
+            local v=A:ResponseOptions()[i]
+            if v and A:EditResponse(i,"update",{label=r.label:GetText(),color=v.color}) then
+                r.label:ClearFocus();A:SettingsFeedback("Response name saved.","Responses");A:RenderSettings()
+            end
+        end)
         r.enabled=button(raid,"",0,0,76,function() local v=A:ResponseOptions()[i];if v then A:EditResponse(i,"enabled",not v.enabled) end end);switch(r.enabled)
         r.delete=button(raid,"×",0,0,28,function() local popup=A:ShowConfirmation("NAUSERAIDTOOLS_DELETE_RESPONSE");if popup then popup.data={sid=A.state and A.state.id or false,id=A:ResponseOptions()[i].id,revision=A:RaidConfigurationRevision()} end end)
         self:StyleCrossButton(r.delete)
@@ -531,7 +572,11 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     u.personalColorsHeading=u.responseSections.personal.title
     u.personalColorsHelp=description(personal,"Click a swatch to choose; right-click to reset. Colours save automatically for your character.",0)
     u.previewDivider=divider(u.settingsPages.Responses,0)
-    u.previewHeading=label(responses,"Response Preview",0)
+    u.responseSections.preview=A:CreateSettingsSection(u.settingsPages.Responses,"Response Preview",text,button,function()
+        A:CloseSettingsDropdown();u.responseSectionOpen.preview=not u.responseSectionOpen.preview
+        u.settingsLayoutKey=nil;A:LayoutSettings()
+    end)
+    u.previewHeading=u.responseSections.preview.title
     u.previewHelp=description(responses,"Shows your current colours and enabled choices. Typed names preview before Rename is applied.",0)
     u.responsePreview=CreateFrame("Frame",nil,responses,"BackdropTemplate");A:StylePanel(u.responsePreview)
     u.previewPrompt=text(u.responsePreview,"Choose one response below.",12,16,-14,600)
@@ -540,6 +585,7 @@ function A:BuildSettingsUI(u,window,text,button,edit)
         local p=CreateFrame("Frame",nil,u.responsePreview,"BackdropTemplate");A:StylePanel(p);p:SetBackdropColor(0.12,0.13,0.15,1)
         p.label=text(p,"",12,6,-8,170);p.label:SetJustifyH("CENTER");p.label:SetMaxLines(1);p:EnableMouse(false);u.previewButtons[i]=p
     end
+    u.saveProfile:SetText("Save Profile");u.loadProfile:SetText("Load Profile");u.deleteProfile:SetText("Delete Profile")
     local profiles=u.settingsPages.Profiles.content
     section(profiles,"Saved Raid Profiles",0)
     description(profiles,"Profiles store shared raid configuration. Your personal response colours stay with your character.",30)
@@ -559,16 +605,24 @@ function A:BuildSettingsUI(u,window,text,button,edit)
         return control
     end
     u.lootCouncilTest=u.addTestModeButton("Loot Council Test","Uses the existing council simulation: solo outside a group, shared testing with a group.",40,function() A:ToggleCouncilTest() end)
-    section(advanced,"Session Recovery",225)
-    description(advanced,"Use these controls to recover session data or manage a voting interruption.",255)
+    u.testModeStatus=text(advanced,"",10,0,-195,480)
+    position(u.testModeStatus,advanced,0,195,function(w) return w-175 end,22)
+    u.endActiveTest=button(advanced,"End Test",0,0,160,function() A:EndActiveTest() end)
+    position(u.endActiveTest,advanced,function(w) return w-160 end,190,160,26)
+    A:StyleActionButton(u.endActiveTest,"danger")
+    section(advanced,"Session Recovery",240)
+    description(advanced,"Use these controls to recover session data or manage a voting interruption.",270)
     u.settingsResync=button(advanced,"Resynchronise",0,-317,180,function() A:RequestSync() end)
+    position(u.settingsResync,advanced,0,317,180,28)
     position(u.resetVoting,advanced,0,380,180,30);position(u.openVoting,advanced,195,380,180,30)
     description(advanced,"Voting recovery affects the selected item. Review its state in Voting first.",430)
     section(advanced,"Addon Versions",515)
     u.settingsVersions=button(advanced,"Version Check",0,-563,180,function() A:StartVersionCheck(true) end)
+    position(u.settingsVersions,advanced,0,563,180,28)
     description(advanced,"View your installed versions, or compare party and raid members. Available to everyone.",607)
     section(advanced,"Diagnostics",685)
     u.settingsDiagnostics=button(advanced,"Open diagnostics",0,-735,180,function() A:ShowDiagnostics() end)
+    position(u.settingsDiagnostics,advanced,0,735,180,28)
     description(advanced,"View the local diagnostic report. Recording remains opt-in; nothing is uploaded automatically.",780);advanced:SetHeight(860)
     -- Keep operational item utilities with Loot; the launcher owns window navigation.
     u.itemTools=window("NauseRaidToolsItemTools","Add loot",620,170,true)
@@ -610,7 +664,37 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     u.tradeAlertText=text(u.tradeAlertChild,"",12,0,0,475);u.tradeAlertText:SetJustifyV("TOP")
     button(u.tradeAlerts,"Open Loot",20,-260,230,function() A:ShowLootWindow("timer") end)
     button(u.tradeAlerts,"Close",320,-260,230,function() u.tradeAlerts:Hide() end)
-    hub:HookScript("OnHide",function() A:CloseSettingsDropdown();u.lootReason:Hide();A.lootReasonContext=nil end)
+    self:BuildLayoutPreview(u,window,text,button,dropdown)
+    u.settingsUnsaved=window("NauseRaidToolsUnsavedSettings","Unsaved Changes",560,290,true)
+    local unsaved=u.settingsUnsaved
+    u.settingsUnsavedBody=text(unsaved,"",13,22,-56,516);u.settingsUnsavedBody:SetHeight(115);u.settingsUnsavedBody:SetJustifyV("TOP")
+    u.settingsUnsavedError=text(unsaved,"",12,22,-178,516);u.settingsUnsavedError:SetHeight(42);u.settingsUnsavedError:SetTextColor(1,.45,.35)
+    u.settingsUnsavedSave=button(unsaved,"Save & Continue",22,-242,164,function() A:ResolveSettingsNavigation("save") end)
+    u.settingsUnsavedDiscard=button(unsaved,"Discard",198,-242,150,function() A:ResolveSettingsNavigation("discard") end)
+    u.settingsUnsavedKeep=button(unsaved,"Keep Editing",360,-242,178,function() A:ResolveSettingsNavigation("keep") end)
+    A:StyleActionButton(u.settingsUnsavedSave,"primary");A:StyleActionButton(u.settingsUnsavedDiscard,"danger")
+    unsaved.closeButton:SetScript("OnClick",function() A:ResolveSettingsNavigation("keep") end)
+    unsaved:HookScript("OnHide",function()
+        local context=u.settingsNavigationContext;u.settingsNavigationContext=nil
+        if context and context.changes[1] and A.settingsPage==context.from and hub:IsShown() then context.changes[1].control:SetFocus() end
+    end)
+    hub:HookScript("OnHide",function() A:CloseSettingsDropdown();u.lootReason:Hide();A.lootReasonContext=nil;unsaved:Hide();u.layoutPreview:Hide() end)
+    local function track(control,responseIndex)
+        control.nrtSettingsDirty=false
+        control:HookScript("OnTextChanged",function(box,userInput)
+            if userInput==true or box:HasFocus()==true then
+                box.nrtSettingsDirty=true
+                if responseIndex and not box.nrtSettingsResponseID then local v=A:ResponseOptions()[responseIndex];box.nrtSettingsResponseID=v and v.id end
+            end
+            if not A.refreshingSettingsContext then A:RefreshSettingsContext() end
+        end)
+    end
+    for _,control in ipairs({u.responseSeconds,u.warningEarly,u.warningUrgent,u.autoInviteKeyword}) do track(control) end
+    for i,row in ipairs(u.responseEditor) do track(row.label,i) end
+    A:StyleActionButton(u.saveProfile,"primary");A:StyleActionButton(u.loadProfile,"primary")
+    A:StyleActionButton(u.deleteProfile,"danger");A:StyleActionButton(u.warningApply,"primary")
+    A:StyleActionButton(u.applyResponseTimer,"primary");A:StyleActionButton(u.autoInviteSave,"primary")
+    hub:HookScript("OnShow",function() A:RenderSettings() end)
     self:SelectSettingsPage("Session")
 end
 
@@ -677,6 +761,7 @@ function A:OpenSettingsDropdown(owner,choices,action,width)
             menu.rows[i]=b;b:SetFrameStrata("FULLSCREEN_DIALOG");b:SetFrameLevel(9012)
             b:EnableMouse(true);b:RegisterForClicks("LeftButtonUp")
             b.label=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+            if A.TrackAddonText then A:TrackAddonText(b.label) end
             b.label:SetAllPoints();b.label:SetMaxLines(1);b.label:SetJustifyH("LEFT");b:SetFontString(b.label)
             b:SetHighlightTexture("Interface/Buttons/WHITE8X8");b:GetHighlightTexture():SetVertexColor(.5,.15,.2,.35)
             b:SetScript("OnClick",function()
@@ -729,14 +814,82 @@ function A:RenderSettingsDropdown()
     end
 end
 
+-- All Settings pages share the same header, hit target and arrow treatment.
+function A:CreateSettingsSection(parent,title,text,button,action)
+    local group={}
+    group.header=button(parent,"",0,0,690,action or function() end)
+    group.title=text(group.header,title,14,12,-9,540)
+    group.arrow=button(group.header,"",0,0,34,function() group.header:Click() end)
+    self:StyleRailArrow(group.arrow,1)
+    group.body=CreateFrame("Frame",nil,parent)
+    group.body:HookScript("OnHide",function()
+        -- An edit box must not keep consuming keys after its section is folded.
+        if type(GetCurrentKeyBoardFocus)=="function" then
+            local focus=GetCurrentKeyBoardFocus()
+            local ancestor=focus
+            while ancestor do
+                if ancestor==group.body then focus:ClearFocus();break end
+                ancestor=ancestor:GetParent()
+            end
+        end
+    end)
+    return group
+end
+
+function A:LayoutSettingsSections()
+    local u=self.ui;if not u or not u.settingsSections then return end
+    local width=u.settingsHub:GetWidth()-260
+    for name,page in pairs(u.settingsPages) do
+        local groups={}
+        for _,g in ipairs(u.settingsSections) do if g.parent==page.content then groups[#groups+1]=g end end
+        table.sort(groups,function(a,b) return a.position.y<b.position.y end)
+        if #groups>0 then
+            for _,g in ipairs(groups) do g.entries={};g.first=nil;g.last=nil end
+            for _,p in ipairs(u.settingsPositions) do
+                if p.parent==page.content and not p.sectionHeader then
+                    local selected=groups[1]
+                    for _,g in ipairs(groups) do if p.y>=g.position.y then selected=g else break end end
+                    selected.entries[#selected.entries+1]=p
+                    if p.active~=false then
+                        selected.first=math.min(selected.first or p.y,p.y)
+                        selected.last=math.max(selected.last or p.y,p.y+(positionHeight(self,p) or 28))
+                    end
+                end
+            end
+            local top=0
+            for _,g in ipairs(groups) do
+                g.header:ClearAllPoints();g.header:SetPoint("TOPLEFT",0,-top);g.header:SetSize(width,36)
+                g.title:SetWidth(width-55)
+                g.arrow:ClearAllPoints();g.arrow:SetPoint("TOPRIGHT",-1,-1);g.arrow:SetSize(34,34)
+                self:SetRailArrowDirection(g.arrow,g.open and -1 or 1)
+                local first=g.first or g.position.y
+                local height=math.max(0,(g.last or first)-first)
+                g.body:ClearAllPoints();g.body:SetPoint("TOPLEFT",0,-top-46);g.body:SetSize(width,math.max(1,height))
+                for _,p in ipairs(g.entries) do
+                    p.object:SetParent(g.body);p.object:ClearAllPoints()
+                    local x=type(p.x)=="function" and p.x(width) or p.x
+                    local w=type(p.width)=="function" and p.width(width) or p.width
+                    p.object:SetPoint("TOPLEFT",x,-(p.y-first))
+                    if w then p.object:SetWidth(w) end;local objectHeight=positionHeight(self,p);if objectHeight then p.object:SetHeight(objectHeight) end
+                end
+                g.body:SetShown(g.open)
+                top=top+46+(g.open and height+16 or 0)
+            end
+            page.content:SetHeight(math.max(1,top))
+            local scroll=u.settingsScrolls[name];local offset=scroll:GetVerticalScroll()
+            if type(offset)=="number" then scroll:SetVerticalScroll(math.max(0,math.min(offset,math.max(0,top-scroll:GetHeight())))) end
+        end
+    end
+end
+
 function A:LayoutSettings()
     local u=self.ui;if not u or not u.settingsPositions then return end
     self:RenderCouncilMemberRows()
     local w,h=u.settingsHub:GetWidth(),u.settingsHub:GetHeight();local body=w-260
     local options=self:ResponseOptions();local enabled=0
     for _,v in ipairs(options) do if v.enabled then enabled=enabled+1 end end
-    local key=w..":"..h..":"..#options..":"..enabled..":"..tostring(u.responseSectionOpen.timing)..":"..tostring(u.responseSectionOpen.raid)..":"..tostring(u.responseSectionOpen.personal)..":"..tostring(u.councilRowsShown)..":"..tostring(u.settingsHasNotice)
-    if u.settingsLayoutKey==key then self:RenderSettingsPreview();self:LayoutLootConfiguration();return end
+    local key=w..":"..h..":"..#options..":"..enabled..":"..tostring(u.responseSectionOpen.timing)..":"..tostring(u.responseSectionOpen.raid)..":"..tostring(u.responseSectionOpen.personal)..":"..tostring(u.responseSectionOpen.preview)..":"..tostring(u.councilRowsShown)..":"..tostring(u.settingsHasNotice)
+    if u.settingsLayoutKey==key then self:RenderSettingsPreview();self:LayoutLootConfiguration();self:LayoutSettingsSections();return end
     u.settingsLayoutKey=key
     u.settingsHub.title:SetWidth(w-70);u.settingsStatus:SetWidth(w-44)
     -- Anchor the branding near the sidebar foot, with clear navigation/footer margins.
@@ -759,9 +912,10 @@ function A:LayoutSettings()
         local x=type(p.x)=="function" and p.x(body) or p.x
         local width=type(p.width)=="function" and p.width(body) or p.width
         p.object:ClearAllPoints();p.object:SetPoint("TOPLEFT",x,-p.y)
-        if width then p.object:SetWidth(width) end;if p.height then p.object:SetHeight(p.height) end
+        if width then p.object:SetWidth(width) end;local objectHeight=positionHeight(self,p);if objectHeight then p.object:SetHeight(objectHeight) end
     end
     self:LayoutLootConfiguration()
+    self:LayoutSettingsSections()
     local count=#options
     local xs={0,66,body-154,body-62}
     for i,t in ipairs(u.responseColumnLabels) do t:ClearAllPoints();t:SetPoint("TOPLEFT",xs[i],-48);t:SetWidth(i==4 and 62 or 90) end
@@ -791,15 +945,18 @@ function A:LayoutSettings()
         sectionY=sectionY+46+(open and contentHeight+16 or 0)
         if key=="raid" then at(u.personalColorsDivider,0,sectionY-6,body,1) end
     end
-        u.responsePreview:SetParent(u.settingsPages.Responses);u.previewHeading:SetParent(u.settingsPages.Responses)
-    u.previewHelp:Hide()
+    local preview=u.responseSections.preview;local previewOpen=u.responseSectionOpen.preview
+    u.responsePreview:SetParent(preview.body)
+    u.previewHelp:Hide();u.previewDivider:Hide();u.personalColorsDivider:Hide()
     u.responsePreview:SetWidth(body);self:RenderSettingsPreview()
     local previewHeight=u.responsePreview:GetHeight()
-    local dockTop=viewport-previewHeight-30
-    at(u.previewDivider,0,dockTop-18,body,1)
-    at(u.previewHeading,0,dockTop,body,22)
-    at(u.responsePreview,0,dockTop+30,body)
-    u.settingsScrolls.Responses:SetHeight(math.max(40,dockTop-30))
+    local dockTop=viewport-36-(previewOpen and previewHeight+10 or 0)
+    at(preview.header,0,dockTop,body,36);preview.title:SetWidth(body-55)
+    preview.arrow:ClearAllPoints();preview.arrow:SetPoint("TOPRIGHT",-1,-1);preview.arrow:SetSize(34,34)
+    self:SetRailArrowDirection(preview.arrow,previewOpen and -1 or 1)
+    at(preview.body,0,dockTop+46,body,previewHeight);preview.body:SetShown(previewOpen)
+    at(u.responsePreview,0,0,body)
+    u.settingsScrolls.Responses:SetHeight(math.max(40,dockTop-16))
     u.settingsPages.Responses.content:SetHeight(sectionY)
     for name,scroll in pairs(u.settingsScrolls) do
         local current=scroll:GetVerticalScroll()
@@ -875,6 +1032,7 @@ function A:RenderRaidSetupSummary()
         local sr=type(NauseSoftReserve)=="table" and NauseSoftReserve
         u.softResStart:SetEnabled(sr and not self.state and not self.recoveryPending and not self.demo and (sr.session or self:IsLeader()) and true or false)
     end
+    self:StyleActionButton(u.start,"primary");self:StyleActionButton(u.softResStart,"primary");self:StyleActionButton(u.finish,"danger")
     u.start:SetText(self.state and "Open Loot Council" or "Loot Council")
     u.start:SetEnabled(not self.demo and not self.recoveryPending and (self.state~=nil or self:IsLeader()))
     local c=self:RaidSettings();local names={}
@@ -897,15 +1055,291 @@ function A:RenderRaidSetupSummary()
         "\n"..memberSummary)
 end
 
+-- A separate read-only canvas: opening or comparing layouts never creates a
+-- session, sends packets, or replaces any real loot/response windows.
+function A:BuildLayoutPreview(u,window,text,button,dropdown)
+    local f=window("NauseRaidToolsLayoutPreview","Layout Preview",760,430,true);u.layoutPreview=f
+    f.modePicker=button(f,"Full",20,-46,180,function() end)
+    dropdown(f.modePicker,{{"Full","Full"},{"Compact","Compact"}},function(mode)
+        f.mode=mode;A:RenderLayoutPreview()
+    end)
+    f.notice=text(f,"Sample content only. No session is started.",11,214,-53,500)
+    f.canvas=CreateFrame("Frame",nil,f);f.canvas:SetPoint("TOPLEFT",20,-90);f.canvas:SetSize(720,270)
+    f.objects={}
+    f.apply=button(f,"Use This Layout",20,-388,200,function()
+        if A:SetLootWindowLayout(f.kind,f.mode) then f:Hide() end
+    end)
+    f.close=button(f,"Close",540,-388,200,function() f:Hide() end)
+    A:StyleActionButton(f.apply,"primary")
+    f.explanation=text(f,"Compare modes here. Your saved layout changes only with Use This Layout.",10,20,-360,720)
+    f:HookScript("OnHide",function() A:CloseSettingsDropdown() end)
+    -- Store builders on the canvas; all sample controls are inert frames.
+    f.label=function(parent,value,x,y,width,size)
+        local label=text(parent,value,size or 12,x,-y,width);label:SetHeight(22);label:SetMaxLines(1)
+        f.objects[#f.objects+1]=label;return label
+    end
+    f.panel=function(parent,x,y,width,height)
+        local panel=CreateFrame("Frame",nil,parent,"BackdropTemplate");A:StylePanel(panel)
+        panel:SetPoint("TOPLEFT",x,-y);panel:SetSize(width,height)
+        f.objects[#f.objects+1]=panel;return panel
+    end
+    f.sampleButton=function(parent,value,x,y,width,color)
+        local panel=f.panel(parent,x,y,width,26)
+        local label=f.label(panel,value,6,5,width-12,11);label:SetJustifyH("CENTER")
+        if color then label:SetTextColor(color[1],color[2],color[3]) end
+        panel.label=label;panel.nrtPreviewSample=true;return panel
+    end
+    f.icon=function(parent,x,y,size,texture)
+        local icon=parent:CreateTexture(nil,"ARTWORK");icon:SetPoint("TOPLEFT",x,-y);icon:SetSize(size,size)
+        icon:SetTexture(texture or "Interface/Icons/INV_Sword_27");f.objects[#f.objects+1]=icon;return icon
+    end
+end
+function A:ShowLayoutPreview(kind)
+    if not self:LayoutPreviewDimensions(kind,"Full") then return false end
+    self:BuildUI();self:CloseSettingsDropdown()
+    local f=self.ui.layoutPreview;f.kind=kind;f.mode=self:LootWindowLayout(kind)
+    self:RenderLayoutPreview();f:ClearAllPoints();f:SetPoint("CENTER",UIParent,"CENTER",0,0)
+    self:ClampWindowPosition(f);f:Show();self:FocusWindow(f);return true
+end
+function A:RenderLayoutPreview()
+    local f=self.ui and self.ui.layoutPreview;if not f or not f.kind then return end
+    local width,height=self:LayoutPreviewDimensions(f.kind,f.mode);if not width then return end
+    local choices={};for _,v in ipairs(self:ResponseOptions()) do if v.enabled then choices[#choices+1]=v end end
+    if f.kind=="response" then height=height+math.max(0,math.ceil(#choices/3)-2)*34 end
+    width=math.min(width,UIParent:GetWidth()-32);height=math.min(height+48,UIParent:GetHeight()-32)
+    f:SetSize(width,height);self:RefreshWindowChrome(f)
+    local names={response="Responses",voting="Voting",timer="Timer"}
+    f.title:SetText("Layout Preview | "..names[f.kind].." - "..f.mode)
+    f.modePicker:SetText(f.mode);f.notice:SetWidth(width-234)
+    f.canvas:SetSize(width-40,height-174)
+    f.apply:ClearAllPoints();f.apply:SetPoint("BOTTOMLEFT",20,16)
+    f.close:ClearAllPoints();f.close:SetPoint("BOTTOMRIGHT",-20,16)
+    f.explanation:ClearAllPoints();f.explanation:SetPoint("BOTTOMLEFT",20,48);f.explanation:SetWidth(width-40)
+    for _,object in ipairs(f.objects) do object:Hide() end
+    -- Reuse a bounded set of sample canvases rather than allocating every switch.
+    local key=f.kind..":"..f.mode..":"..#choices
+    f.surfaces=f.surfaces or {}
+    local surface=f.surfaces[key]
+    if not surface then surface=CreateFrame("Frame",nil,f.canvas);f.surfaces[key]=surface end
+    for _,other in pairs(f.surfaces) do other:Hide() end
+    surface:Show();surface:SetAllPoints(f.canvas)
+    local w=f.canvas:GetWidth();local compact=f.mode=="Compact"
+    -- Old children stay hidden; sample rows are pooled by draw order.
+    f.pool=f.pool or {};local poolKey=key..":"..width
+    if f.pool[poolKey] then
+        for _,object in ipairs(f.pool[poolKey]) do object:Show() end
+        for i,label in ipairs(f.responseLabels and f.responseLabels[poolKey] or {}) do
+            local v=choices[i];if v then label:SetText(v.label);label:SetTextColor(self:ResponseRGB(v.id)) end
+        end
+        return
+    end
+    local first=#f.objects+1
+    local label,panel,icon,sample=f.label,f.panel,f.icon,f.sampleButton
+    if f.kind=="response" or f.kind=="voting" then
+        for i=1,6 do
+            local box=panel(surface,0,(i-1)*(compact and 28 or 36),40,compact and 26 or 34)
+            icon(box,5,3,compact and 20 or 28)
+        end
+        icon(surface,60,4,30)
+        label(surface,"|cffa335ee[Sample Sword]|r",100,4,w-110,14)
+        label(surface,"Sample item - level 60",100,29,w-110,11)
+    end
+    if f.kind=="response" then
+        local x=60;local body=w-x
+        local bar=panel(surface,x,57,body,16);bar:SetBackdropColor(.30,.04,.07,1)
+        label(bar,"45s remaining",8,0,body-16,10):SetJustifyH("CENTER")
+        if compact then sample(surface,"Add Note",x,82,110)
+        else label(surface,"Optional Note",x,86,body,11);panel(surface,x,108,body,28) end
+        local y=compact and 116 or 150;local bw=(body-20)/3
+        f.responseLabels=f.responseLabels or {};f.responseLabels[poolKey]={}
+        for i,v in ipairs(choices) do
+            local r,g,b=self:ResponseRGB(v.id)
+            local choice=sample(surface,v.label,x+((i-1)%3)*(bw+10),y+math.floor((i-1)/3)*32,bw,{r,g,b})
+            f.responseLabels[poolKey][i]=choice.label
+        end
+    elseif f.kind=="voting" then
+        local x=60;local tw=w-(compact and 60 or 336)
+        local headings={"Player","Response","Votes","Action"};local xs={0,tw*.40,tw*.67,tw*.80}
+        for i,value in ipairs(headings) do label(surface,value,x+xs[i],76,tw*(i==1 and .36 or .18),11) end
+        for i,row in ipairs({{"|cffc79c6eWarrior Example|r","BIS","3"},{"|cff69ccf0Mage Example|r","Upgrade","1"},{"|cffffffffPriest Example|r","Off-Spec","0"},{"|cffff7d0aDruid Example|r","Pass","0"}}) do
+            local line=panel(surface,x,102+(i-1)*27,tw,26)
+            for col,value in ipairs(row) do label(line,value,xs[col]+4,5,tw*(col==1 and .36 or .18),11) end
+            sample(line,"Vote",xs[4],0,tw*.19)
+        end
+        label(surface,"3/4 council voted | Sample ballot",x,226,tw,11)
+        if compact then sample(surface,"Compare Gear",x,258,130);sample(surface,"Full History",x+140,258,120)
+        else
+            local gear=panel(surface,w-260,0,260,180)
+            label(gear,"Selected Loot",12,12,236,13);label(gear,"|cffa335eeSample Sword|r",12,44,236)
+            label(gear,"One-Hand | Sword",12,72,236,11);label(gear,"+ Strength | + Stamina",12,100,236,11)
+            local history=panel(surface,w-260,192,260,130)
+            label(history,"Player Loot History",12,12,236,13);label(history,"Sample previous award",12,48,236,11)
+        end
+    else
+        label(surface,"Item",0,0,w*.5,11)
+        label(surface,"Trade Time",compact and w-96 or w-248,0,105,11)
+        if not compact then label(surface,"Holder / Winner",w-132,0,132,11) end
+        local sampleNames=compact and {"Sample Sword","Sample Legplates"} or {"Sample Sword","Sample Legplates","Sample Ring"}
+        for i,name in ipairs(sampleNames) do
+            local line=panel(surface,0,28+(i-1)*44,w,40);icon(line,4,4,30)
+            label(line,"|cffa335ee["..name.."]|r",42,9,compact and w-150 or w-300,11)
+            local bar=panel(line,compact and w-94 or w-248,11,90,16)
+            bar:SetBackdropColor(i==1 and .35 or .05,i==1 and .12 or .27,.08,1)
+            label(bar,i==1 and "04:30" or "1:25:00",4,0,82,10):SetJustifyH("CENTER")
+            if not compact then label(line,"Warrior Example",w-132,8,128,11):SetTextColor(.78,.61,.43) end
+        end
+    end
+    local built={};for i=first,#f.objects do built[#built+1]=f.objects[i] end;f.pool[poolKey]=built
+end
+
+-- Track only edited Apply/Save fields; ordinary toggles already save immediately.
+function A:PendingSettingsChanges(page)
+    local u=self.ui;local changes={};if not u then return changes end
+    local function add(control,kind,value,previous,extra)
+        if not control then return end
+        local edited=control.nrtSettingsDirty==true or control:HasFocus()==true
+        if edited and value~=previous then
+            control.nrtSettingsDirty=true
+            changes[#changes+1]={control=control,kind=kind,value=value,previous=previous,extra=extra}
+        elseif value==previous then control.nrtSettingsDirty=false;control.nrtSettingsResponseID=nil end
+    end
+    if page=="Raid Tools" and u.autoInviteKeyword then
+        local raw=u.autoInviteKeyword:GetText();local value=raw:match("^%s*(.-)%s*$"):lower()
+        add(u.autoInviteKeyword,"keyword",value,self:AutoInviteSettings().keyword)
+    elseif page=="Responses" and u.responseEditor then
+        add(u.responseSeconds,"timer",tonumber(u.responseSeconds:GetText()) or u.responseSeconds:GetText(),self:RaidSettings().responseDuration)
+        for i,row in ipairs(u.responseEditor) do
+            local v=self:ResponseOptions()[i]
+            if v then add(row.label,"response",row.label:GetText(),v.label,{index=i,id=row.label.nrtSettingsResponseID or v.id}) end
+        end
+    elseif page=="Alerts" and u.warningEarly then
+        local c=self:WarningSettings()
+        add(u.warningEarly,"early",tonumber(u.warningEarly:GetText()) or u.warningEarly:GetText(),c.early/60)
+        add(u.warningUrgent,"urgent",tonumber(u.warningUrgent:GetText()) or u.warningUrgent:GetText(),c.urgent/60)
+    end
+    return changes
+end
+function A:PromptSettingsNavigation(target)
+    local u=self.ui;if not u.settingsUnsaved then return false end
+    if u.settingsNavigationContext then self:FocusWindow(u.settingsUnsaved);return true end
+    local changes=self:PendingSettingsChanges(self.settingsPage)
+    if #changes==0 then return false end
+    self:CloseSettingsDropdown()
+    local labels,seen={},{}
+    local titles={keyword="Whisper Keyword",timer="Response Timer",response="Response Names",early="Warning Timing",urgent="Warning Timing"}
+    local shared=false
+    for _,change in ipairs(changes) do
+        local label=titles[change.kind]
+        if not seen[label] then labels[#labels+1]=label;seen[label]=true end
+        if change.kind~="keyword" then shared=true end
+        change.control:ClearFocus()
+    end
+    u.settingsNavigationContext={from=self.settingsPage,target=target,changes=changes,shared=shared,
+        sid=self.state and self.state.id or false,revision=self:RaidConfigurationRevision(),owner=self:Name("player") or self.me or "local"}
+    u.settingsUnsavedBody:SetText("Save your changes before opening "..(target=="Profiles" and "Raid Profiles" or target).."?\n\n"..table.concat(labels,", ").."\n\nDiscard keeps your currently saved values. Keep Editing returns to your draft.")
+    u.settingsUnsavedError:SetText("")
+    u.settingsUnsaved:ClearAllPoints();u.settingsUnsaved:SetPoint("CENTER",u.settingsHub,"CENTER",0,0)
+    u.settingsUnsaved:Show();self:FocusWindow(u.settingsUnsaved);return true
+end
+function A:SavePendingSettings(context)
+    if context.owner~=(self:Name("player") or self.me or "local") then return false,"Your character changed. Keep editing and review these fields." end
+    if context.shared and (context.sid~=(self.state and self.state.id or false) or context.revision~=self:RaidConfigurationRevision()) then return false,"Raid settings changed while this prompt was open. Keep editing and review your changes." end
+    if context.shared and not self:CanConfigureRaid() then return false,"Only the Raid Leader can apply these raid settings." end
+    local options=self.Copy(self:ResponseOptions());local warning=self:WarningSettings();local rename,timer,alerts,keyword
+    for _,change in ipairs(context.changes) do
+        local value=change.value
+        if change.kind=="keyword" then
+            if self:AutoInviteSettings().keyword~=change.previous then return false,"The saved keyword changed. Keep editing and review it before saving." end
+            if type(value)~="string" or #value<1 or #value>32 or value:find("[%s|%c]") then return false,"Use one word of 1-32 characters for the whisper keyword." end
+            keyword=value
+        elseif change.kind=="timer" then
+            if not self:ValidResponseDuration(value) then return false,"Response time must be a whole number from 5 to 600 seconds." end
+            timer=value
+        elseif change.kind=="response" then
+            local option=options[change.extra.index]
+            if not self:ResponseConfigEditable() or not option or option.id~=change.extra.id or option.id==6 or option.transmog then return false,"Response choices changed or are locked. Keep editing and review the names." end
+            option.label=value;rename=true
+        elseif change.kind=="early" or change.kind=="urgent" then
+            if type(value)~="number" then return false,"Warning timing must use whole minutes." end
+            warning[change.kind]=value*60;alerts=true
+        end
+    end
+    if rename and not self:CleanResponses(options) then return false,"Response names must be unique and 1-18 characters long." end
+    if alerts and not self:CleanWarningSettings(warning) then return false,"Early warning: 2-120 whole minutes. Urgent warning: at least 1 minute and below early." end
+    if keyword and not self:SetAutoInviteSetting("keyword",keyword) then return false,"The whisper keyword could not be saved." end
+    if rename and self:Act("responseOptions",{options=options,expectedRevision=self.state and self.state.responseConfigRevision or 0})==false then return false,"Response names could not be applied. Keep editing to review them." end
+    if timer and self:Act("responseDuration",{duration=timer})==false then return false,"The response timer could not be applied." end
+    if alerts and not self:ApplyWarningSettings(warning) then return false,"Warning timing could not be applied." end
+    return true
+end
+function A:ResolveSettingsNavigation(action)
+    local u=self.ui;local context=u and u.settingsNavigationContext
+    if not context then return false end
+    if action=="keep" then u.settingsUnsaved:Hide();return true end
+    if action~="save" and action~="discard" then return false end
+    if action=="save" then
+        local ok,why=self:SavePendingSettings(context)
+        if not ok then u.settingsUnsavedError:SetText(why);self:FocusWindow(u.settingsUnsaved);return false end
+    end
+    for _,change in ipairs(context.changes) do change.control.nrtSettingsDirty=false;change.control.nrtSettingsResponseID=nil;change.control:ClearFocus() end
+    u.settingsNavigationContext=nil;u.settingsUnsaved:Hide()
+    self.settingsNavigationBypass=true;self:RenderSettings();self:SelectSettingsPage(context.target);self.settingsNavigationBypass=nil
+    return true
+end
+
+function A:SettingsFeedback(message,page)
+    if not self.ui or not self.ui.settingsStatus then return end
+    self.settingsFeedback={message=message,page=page or self.settingsPage,time=self.Client:Uptime()}
+    self:RefreshSettingsContext()
+end
+function A:SettingsSaveHint(page)
+    local u=self.ui
+    if not u.responseEditor or not u.autoInviteKeyword then return "Changes save automatically. Fields with Save or Apply buttons need that action to take effect." end
+    if page=="Responses" then
+        if tonumber(u.responseSeconds:GetText())~=self:RaidSettings().responseDuration then return "Unsaved timer - choose Apply Timer." end
+        for i,r in ipairs(u.responseEditor or {}) do
+            local v=self:ResponseOptions()[i]
+            if v and r.label:HasFocus()==true and r.label:GetText()~=v.label then return "Unsaved response name - choose Rename." end
+        end
+    elseif page=="Alerts" then
+        local c=self:WarningSettings()
+        if tonumber(u.warningEarly:GetText())~=c.early/60 or tonumber(u.warningUrgent:GetText())~=c.urgent/60 then return "Unsaved warning timing - choose Apply Thresholds." end
+    elseif page=="Raid Tools" then
+        if u.autoInviteKeyword:GetText()~=self:AutoInviteSettings().keyword then
+            return "Unsaved whisper keyword - choose Save. Saved keyword: "..self:AutoInviteSettings().keyword.."."
+        end
+    end
+    local feedback=self.settingsFeedback
+    if feedback and feedback.page==page and self.Client:Uptime()-feedback.time<15 then
+        return feedback.message..(page=="Raid Tools" and (" Saved keyword: "..self:AutoInviteSettings().keyword..".") or "")
+    end
+    if page=="Raid Tools" then return "Saved whisper keyword: "..self:AutoInviteSettings().keyword..". Toggles save automatically; choose Save to change the keyword." end
+    if page=="Profiles" then return "Save Profile keeps the current raid setup. Load Profile applies the selected setup." end
+    if page=="Advanced" then return self:TestBannerText()..". Use End Test to finish; closing windows keeps it running." end
+    if page=="Session" then return "Choose a loot system to start or open its session. Personal display preferences stay separate." end
+    if page=="Responses" then return "Choices: raid settings. Colours: personal. Toggles save automatically; timer and names require Apply or Rename." end
+    return "Changes save automatically. Fields with Save or Apply buttons need that action to take effect."
+end
+
 local sharedSettingsPages={Session=true,["Loot Configuration"]=true,Responses=true,Council=true,Alerts=true,Announcements=true,Profiles=true}
 function A:RefreshSettingsContext()
     local u,s=self.ui,self.state
     if not u or not u.settingsStatus or not u.settingsAccess then return end
+    self.refreshingSettingsContext=true
     local page=self.settingsPage or "Session"
     local role=self:IsLeader() and (self:IsGameLeader() and "Raid Leader" or "Loot Session Host") or self:IsMaster() and "Master Looter" or self:IsCouncil() and "Council" or "Raider"
     local context=not s and "Editing Saved Raid Setup" or
         ((self.demo and (self.groupTest and "Group Test" or "Solo Test") or "Active Session").." · "..role)
-    u.settingsStatus:SetText(page=="Display" and "Personal Display Settings" or context)
+    local personal=page=="Display" or page=="Raid Tools"
+    local label=personal and "Personal Settings" or page=="Advanced" and "Addon Tools" or (not s and "Saved Raid Setup" or context)
+    local softRes=self.SoftRes and self.SoftRes.session
+    if softRes and not personal and page~="Advanced" then
+        if page=="Session" then label="Active SoftRes Session | Host: "..self:FullDisplayName(softRes.owner)
+        else label="Saved Loot Council Setup | SoftRes Session Active" end
+    end
+    if page=="Responses" then label=label.." | Response Colours Are Personal" end
+    if page=="Raid Tools" then label=label.." | Group Actions Follow Your Raid Role" end
+    u.settingsStatus:SetText(label)
     local notice=""
     if s and sharedSettingsPages[page] then
         if not self:CanConfigureRaid() then
@@ -919,10 +1353,12 @@ function A:RefreshSettingsContext()
                 or "Profile changes are locked during active rounds."
         end
     end
+    if notice=="" then notice=self:SettingsSaveHint(page) end
     local shown=notice~=""
     if u.settingsHasNotice~=shown then u.settingsLayoutKey=nil end
     u.settingsHasNotice=shown
     u.settingsAccess:SetText(notice);u.settingsAccess:SetShown(shown)
+    self.refreshingSettingsContext=nil
 end
 
 function A:RenderRecoveryPreview()
@@ -943,10 +1379,45 @@ function A:ToggleCouncilTest()
     if self.state or self.recoveryPending then self:Print("End the current session or recovery before starting a Loot Council test.");return false end
     self:StartDemo();return self.demo==true and self.state~=nil
 end
+function A:ActiveTestContext()
+    local sr=self.SoftRes
+    if sr and sr.test then return "SoftRes",sr.testGroup==true,(sr.session and sr.session.owner) or self.me end
+    if self.demo then return "Loot Council",self.groupTest==true,(self.state and self.state.leader) or self.leader or self.me end
+    local board=self.assignmentBoard
+    if board and board.test then return "Assignments",true,board.owner end
+    local f=self.ui and self.ui.assignments
+    if f and f.practice and self.assignmentPracticeBoard then return "Assignments",false,self.me end
+end
+function A:TestBannerText()
+    local kind,group,owner=self:ActiveTestContext()
+    if not kind then return "No test running. Closing a window does not end a test." end
+    return (group and "Group Test" or "Solo Test").." | "..kind.." | Host: "..self:FullDisplayName(owner)
+end
+function A:EndActiveTest()
+    local kind,group,owner=self:ActiveTestContext()
+    if not kind or (group and owner~=self.me) or self.Client:Combat() then return false end
+    local result
+    if kind=="SoftRes" then result=self.SoftRes:StopTest()
+    elseif kind=="Loot Council" then result=self:LeaveTest()
+    elseif group then result=self:EndAssignmentTest()
+    else
+        local u=self.ui;u.assignments.practice=false;u.myAssignments.practice=false
+        u.assignments:Hide();u.myAssignments:Hide();self.assignmentPracticeBoard=nil;self.assignmentPracticePlayers=nil
+        result=true
+    end
+    self:RefreshTestControls();self:RefreshSettingsContext();return result
+end
+
 function A:RefreshTestControls()
     local u=self.ui;if not u then return end
     local sr=type(NauseSoftReserve)=="table" and NauseSoftReserve
     local srTest=sr and sr.test==true
+    if u.testModeStatus then
+        local kind,group,owner=self:ActiveTestContext()
+        u.testModeStatus:SetText(self:TestBannerText())
+        u.endActiveTest:SetShown(kind~=nil);u.endActiveTest:SetEnabled(kind~=nil and (not group or owner==self.me) and not self.Client:Combat())
+        self:SetControlReason(u.endActiveTest,self.Client:Combat() and "End the test after combat." or "Only the hosting group leader can end this shared test.")
+    end
     local councilTest=self.demo and not srTest
     local idle=not self.state and not self.demo and not self.recoveryPending and not (sr and sr.session)
     if u.lootCouncilTest then
@@ -961,6 +1432,8 @@ end
 function A:RenderSettingsPresentation()
     self:RefreshTestControls()
     local u,s=self.ui,self.state
+    if u.textSizePicker and self.UITextSize then u.textSizePicker:SetText(self:UITextSize()) end
+    if u.minimapButtonToggle and self.MinimapButtonSettings then switchValue(u.minimapButtonToggle,self:MinimapButtonSettings().visible) end
     self:RefreshSettingsContext()
     local announcements=self:AnnouncementSettings()
     for key,control in pairs(u.announcementToggles) do
@@ -968,8 +1441,14 @@ function A:RenderSettingsPresentation()
         switchValue(control,announcements[key])
     end
     local assistant=self:RaidSettings().recoveryAssistant
-    u.recoveryAssistant:SetText(assistant or "No Raid Assistant selected")
+    u.recoveryAssistant:SetText(assistant and self:PlayerLabel(assistant) or "No Raid Assistant selected")
     u.recoveryAssistant:SetEnabled(self.Client:InRaid() and not self.demo and self:IsLeader() and not self.recoveryPending)
+    self:SetControlReason(u.start,"Only the group leader can start Loot Council. End a test or recovery first.")
+    self:SetControlReason(u.softResStart,"Only the group leader can start SoftRes. End the current Loot Council session or test first.")
+    self:SetControlReason(u.recoveryAssistant,"Choose a backup during a normal raid as Raid Leader; unavailable in tests or recovery.")
+    self:SetControlReason(u.applyResponseTimer,"Only the Raid Leader can change the response timer during a session.")
+    self:SetControlReason(u.warningApply,"Only the Raid Leader can change raid warning timing.")
+    self:SetControlReason(u.resetOneWindow,"Choose a window from the list first.")
     self:RenderRecoveryPreview()
     switchValue(u.lootOpen,self:LootWindowAutoOpen());u.lootOpen:SetEnabled(true)
     u.responseLayoutPicker:SetText(self:LootWindowLayout("response"))
@@ -1000,6 +1479,7 @@ function A:SelectSettingsPage(name)
     if name=="Raid Profiles" then name="Profiles" end
     if name=="Master Loot" then name="Council" elseif name=="General" then name="Session" elseif name=="Tools" then name="Advanced" end
     if not self.ui.settingsPages[name] then name="Session" end
+    if name~=self.settingsPage and not self.settingsNavigationBypass and self:PromptSettingsNavigation(name) then return false end
     self:CloseSettingsDropdown()
     for key,page in pairs(self.ui.settingsPages) do
         page:SetShown(key==name);local tab=self.ui.settingsTabs[key]
@@ -1007,6 +1487,7 @@ function A:SelectSettingsPage(name)
     end
     self.ui.settingsHeading:SetText(name=="Profiles" and "Raid Profiles" or name);self.ui.settingsDescription:SetText(pageDescriptions[name])
     self.settingsPage=name
+    self:RefreshTestControls()
     self:RefreshSettingsContext()
     if layoutReady then self:LayoutSettings() end
 end
@@ -1015,21 +1496,19 @@ function A:ShowSettings()
 end
 function A:RenderSettings()
     if not self.ui or not self.ui.settingsHub then return end
+    if not self.ui.settingsHub:IsShown() then return end
     local u,cfg=self.ui,self:WarningSettings()
+    self:PendingSettingsChanges("Raid Tools");self:PendingSettingsChanges("Responses");self:PendingSettingsChanges("Alerts")
+    if u.responseSeconds.nrtSettingsDirty~=true and u.responseSeconds:HasFocus()~=true then u.responseSeconds:SetText(tostring(self:RaidSettings().responseDuration)) end
     local invites=self:AutoInviteSettings()
     for key,control in pairs(u.autoInviteToggles or {}) do switchValue(control,invites[key]) end
-    if u.autoInviteKeyword and not u.autoInviteKeyword:HasFocus() then u.autoInviteKeyword:SetText(invites.keyword) end
+    if u.autoInviteKeyword and u.autoInviteKeyword.nrtSettingsDirty~=true and not u.autoInviteKeyword:HasFocus() then u.autoInviteKeyword:SetText(invites.keyword) end
     if u.autoInviteStatus then u.autoInviteStatus:SetText(self:AutoInviteStatusText()) end
     local reminders=self:BuffReminderSettings()
     for key,control in pairs(u.buffReminderToggles or {}) do switchValue(control,reminders[key]) end
     local raidChecks=self:RaidCheckSettings()
     for key,control in pairs(u.raidCheckOptionToggles or {}) do switchValue(control,raidChecks[key]) end
     self:RenderMasterSettings()
-    u.archiveCompleted:SetShown(self:IsMaster())
-    u.archiveCompleted:SetEnabled(self:IsMaster() and #self:ArchivableItems()>0)
-    u.manageLoot:SetShown(self:IsMaster())
-    u.manageLoot:SetEnabled(self:IsMaster() and self.state and self:TrackedByID(self.selectedTracked or 0)~=nil)
-    if not self:IsMaster() then u.lootPanels.timer.manage:Hide() end
     local options,editable=self:ResponseOptions(),self:ResponseConfigEditable()
     local transmog,customTransmog
     for i,row in ipairs(u.responseEditor or {}) do
@@ -1038,7 +1517,7 @@ function A:RenderSettings()
         if option then
             if option.transmog then transmog=true
             elseif option.label:lower()=="transmog" then customTransmog=true end
-            if row.label:HasFocus()~=true then row.label:SetText(option.label) end
+            if row.label.nrtSettingsDirty~=true and row.label:HasFocus()~=true then row.label:SetText(option.label) end
             if option.transmog then row.label:SetEnabled(false);row.save:SetEnabled(false) end
             row.color:SetEnabled(true)
             local red,green,blue=self:ResponseRGB(option.id)
@@ -1059,13 +1538,14 @@ function A:RenderSettings()
     if not self.state then switchValue(u.lootPanels.timer.auto,self:LootConfiguration().collection) end
     switchValue(u.warningTrade,cfg.trade)
     switchValue(u.warningSound,cfg.sound)
-    if u.warningEarly:HasFocus()~=true then u.warningEarly:SetText(tostring(cfg.early/60)) end
-    if u.warningUrgent:HasFocus()~=true then u.warningUrgent:SetText(tostring(cfg.urgent/60)) end
+    if u.warningEarly.nrtSettingsDirty~=true and u.warningEarly:HasFocus()~=true then u.warningEarly:SetText(tostring(cfg.early/60)) end
+    if u.warningUrgent.nrtSettingsDirty~=true and u.warningUrgent:HasFocus()~=true then u.warningUrgent:SetText(tostring(cfg.urgent/60)) end
     for _,control in ipairs({u.warningTrade,u.warningSound,u.warningEarly,u.warningUrgent,u.warningApply}) do control:SetEnabled(self:CanConfigureRaid()) end
     self:RenderSettingsPresentation()
     self:RenderLootConfigurationUI()
     self:RefreshRaidMemberPickers()
     self:RefreshSettingsDropdowns()
+    return true
 end
 function A:RenderAddonCheck()
     if not self.ui then return end
@@ -1213,6 +1693,7 @@ function A:BuildPersonalColorUI(u,window,text,button,edit)
 end
 function A:RenderMasterSettings()
     if not self.ui or not self.ui.masterStatus then return end
+    if not self.ui.settingsHub or not self.ui.settingsHub:IsShown() then return end
     local s=self.state
     local name,status
     if not s and self.Client:InGroup() then name,status=self:ReadGameMaster() end

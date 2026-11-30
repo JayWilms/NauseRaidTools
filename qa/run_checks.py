@@ -12,6 +12,7 @@ checks = [
     'check_corpse_routes.py',
     'check_timer_scroll.py',
     'check_lc_scroll.py',
+    'check_lc_test_controls.py',
     'check_trade_timers.py',
     'check_raid_member_pickers.py',
     'check_raid_setup.py',
@@ -37,8 +38,19 @@ checks = [
     'check_versions.py',
     'check_raid_checks.py',
     'check_assignments.py',
+    'check_assignment_features.py',
     'check_auto_invite.py',
+    'check_minimap_button.py',
+    'check_settings_sections.py',
+    'check_settings_save_prompt.py',
+    'check_layout_preview.py',
+    'check_text_sizes.py',
+    'check_ui_streamlining.py',
+    'check_softres_item_names.py',
+    'check_softres_overview_table.py',
     'check_buff_reminders.py',
+    'check_storage_idle.py',
+    'check_window_refresh_idle.py',
 ]
 for name in checks:
     result = subprocess.run([sys.executable, str(root / 'qa' / name)], cwd=root, capture_output=True, text=True)

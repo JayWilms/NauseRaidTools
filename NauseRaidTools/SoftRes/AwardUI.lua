@@ -69,12 +69,13 @@ function S:ShowAwardQueue(id)
             local value=choice[2];f.filters[i]=button(choice[1],20+(i-1)*145,-120,135,function() return S:SelectAwardFilter(value) end);f.filters[i].filter=value
         end
         local xs,ws={42,282,437,509,659},{230,145,62,140,120}
-        for i,text in ipairs({"Item","Winner","Result","Holder","Status"}) do label(f,20+xs[i],-160,ws[i],true):SetText(text) end
+        f.columnHeaders={}
+        for i,text in ipairs({"Item","Winner","Result","Holder","Status"}) do local header=label(f,20+xs[i],-160,ws[i],true);header:SetText(text);f.columnHeaders[i]=header end
         f.scroll=self:CreateUIFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate");f.scroll:SetPoint("TOPLEFT",20,-184);f.scroll:SetSize(788,260)
         f.content=self:CreateUIFrame("Frame",nil,f.scroll);f.content:SetSize(788,1);f.scroll:SetScrollChild(f.content)
         f.scroll:HookScript("OnVerticalScroll",function(_,offset) if not S.awardScrollRendering then S.awardScrollOffset=offset;S:RenderAwardQueue() end end)
         f.rows={}
-        for i=1,8 do
+        for i=1,20 do
             local row=S:CreateUIFrame("Button",nil,f.content,"UIPanelButtonTemplate");f.rows[i]=row;row:SetSize(788,40);row:SetText("")
             row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetPoint("TOPLEFT",4,-4);row.icon:SetSize(32,32)
             row.item=label(row,xs[1],-11,ws[1]);row.winner=label(row,xs[2],-11,ws[2]);row.result=label(row,xs[3],-11,ws[3]);row.holder=label(row,xs[4],-11,ws[4]);row.status=label(row,xs[5],-11,ws[5])
@@ -156,8 +157,7 @@ function S:RenderAwardQueue()
     f.correctionToggle:SetEnabled(pendingAward and host and true or false)
     if not pendingAward or not host then f.correctionsOpen=nil end
     for _,control in ipairs(f.correctionControls) do control:SetShown(f.correctionsOpen and true or false) end
-    local height=f.correctionsOpen and 750 or 650
-    if f:GetHeight()~=height then f:SetHeight(height);if A.ClampWindowPosition then A:ClampWindowPosition(f) end end
+    if self.LayoutManagerWindow then self:LayoutManagerWindow(f) end
 end
 local render=S.Render
 function S:Render(...) render(self,...);self:RenderAwardQueue() end

@@ -104,7 +104,7 @@ function S:StartNextPugLoot()
     local ok,why=self:StartRound(s,tonumber(e.link:match("item:(%d+)")),A.roster)
     if not ok then return false,why end
     table.remove(s.pugQueue,1);s.round.lootEntry=e.id;e.status="rolling"
-    s.revision=s.revision+1;self:Publish();self:Announce(e.link.." — MS /roll 100, OS /roll 99; SR checked automatically. "..(s.round.deadline and (s.round.duration.." seconds.") or "Leader closes manually."));return true
+    s.revision=s.revision+1;self:Publish();self:Announce(self:ReservationItemText(tonumber(e.link:match("item:(%d+)")),e.link).." — MS /roll 100, OS /roll 99; SR checked automatically. "..(s.round.deadline and (s.round.duration.." seconds.") or "Leader closes manually."));return true
 end
 local record=S.RecordWinner
 function S:RecordWinner(s,roster,time)

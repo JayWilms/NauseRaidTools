@@ -32,7 +32,7 @@ check(a:SetSimpleAssignmentCell({kind="tank",marker=1},"player","Warrior-Realm")
 check(a:ApplyAssignmentEdit("boardCell",{kind="tank",marker=1,value="Ret-Realm",encounter="raid"}),"host rejected a damage-role tank-capable class")
 check(a:SetSimpleAssignmentCell({kind="tank",marker=1},"player",""),"tank assignment could not clear")
 check(a:ApplyAssignmentEdit("remove",nil,a:MarkerBoardRow(a:AssignmentBoard(),"raid","tank",1).id),"tank regression setup did not clean up")
-local providers={intellect="MAGE",fortitude="PRIEST",mark="DRUID",kings="PALADIN",might="PALADIN",wisdom="PALADIN"}
+local providers={intellect="MAGE",fortitude="PRIEST",spirit="PRIEST",mark="DRUID",kings="PALADIN",might="PALADIN",wisdom="PALADIN"}
 for buff,provider in pairs(providers) do
  local list=choices({kind="buff",buff=buff},false)
  for _,d in ipairs(data) do check((list[d[1]]~=nil)==(d[2]==provider),buff.." provider class is wrong") end
@@ -43,7 +43,7 @@ local b=a:AssignmentBoard();local rev=b.revision
 check(not a:SetSimpleAssignmentCell({kind="healer",marker=8},"player","Rogue-Realm") and b.revision==rev,"direct incompatible assignment passed")
 check(not a:ApplyAssignmentEdit("boardCell",{kind="sheep",marker=5,value="Warlock-Realm",encounter="raid"}) and b.revision==rev,"host accepted wrong sheep class")
 check(not a:ApplyAssignmentEdit("boardCell",{kind="buff",buff="fortitude",field="backup",value="Mage-Realm",encounter="raid"}),"host accepted wrong buff backup")
-a:Packet(data[2][1],{kind="raidAssignments7",protocol=a.protocol,op="edit",data={epoch=b.epoch,revision=b.revision,op="boardCell",row={kind="healer",marker=8,value="Rogue-Realm",encounter="raid"}}},"WHISPER")
+a:Packet(data[2][1],{kind="raidAssignments10",protocol=a.protocol,op="edit",data={epoch=b.epoch,revision=b.revision,op="boardCell",row={kind="healer",marker=8,value="Rogue-Realm",encounter="raid"}}},"WHISPER")
 check(b.revision==rev,"assistant could bypass class validation")
 check(a:SetSimpleAssignmentCell({kind="healer",marker=8},"player","Priest-Realm"),"eligible priest was blocked")
 -- Known roles are optional, and absent APIs do not break class filtering.

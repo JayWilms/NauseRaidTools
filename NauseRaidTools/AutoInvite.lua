@@ -22,6 +22,7 @@ function A:SetAutoInviteSetting(key,value)
     local state=self.autoInviteState
     if state then state.queue={};state.converting=nil;state.convertBlocked=nil;state.status=nil end
     if settings.enabled and settings.guildOnly then self.Client:Call("GuildRoster") end
+    if self.autoInviteReady then self:PumpAutoInvites() else self:UpdateAutoInviteProcessing() end
     if self.RenderSettings then self:RenderSettings() end
     return true
 end
@@ -94,7 +95,7 @@ function A:HandleAutoInviteWhisper(message,sender)
     state.recent[key]=now+30;state.queue[#state.queue+1]={name=name,key=key,expires=now+60}
     self:PumpAutoInvites();return true
 end
-function A:PumpAutoInvites()
+local function pump(self)
     local settings=self:AutoInviteSettings();local state=self:AutoInviteState();local now=self.Client:Uptime()
     for key,expires in pairs(state.recent) do if expires<=now then state.recent[key]=nil end end
     if not settings.enabled then state.queue={};state.converting=nil;state.status="Off";return end
@@ -130,6 +131,12 @@ function A:PumpAutoInvites()
     if ok and result~=false then state.pending[entry.key]=now+45;state.status="Invite sent; waiting for a response."
     else state.status="Invite could not be sent.";self:Print("Auto Invite could not send an invite. Check your group permissions and try again.") end
 end
+function A:PumpAutoInvites()
+    pump(self)
+    self:UpdateAutoInviteProcessing()
+    local u=self.ui
+    if u and u.autoInviteStatus and u.settingsHub:IsShown() then u.autoInviteStatus:SetText(self:AutoInviteStatusText()) end
+end
 function A:AutoInviteStatusText()
     local settings=self:AutoInviteSettings()
     if not settings.enabled then return "Off. Enable when you are ready to form a group." end
@@ -137,20 +144,28 @@ function A:AutoInviteStatusText()
 end
 local events=CreateFrame("Frame");A.autoInviteEvents=events
 for _,event in ipairs({"ADDON_LOADED","CHAT_MSG_WHISPER","GROUP_ROSTER_UPDATE","PARTY_LEADER_CHANGED","GUILD_ROSTER_UPDATE","PLAYER_REGEN_ENABLED"}) do pcall(events.RegisterEvent,events,event) end
-local ready=false;local elapsed=0
+local elapsed=0;local processing=false
+local function tick(_,dt)
+    elapsed=elapsed+dt;if elapsed<.5 then return end;elapsed=0
+    A:PumpAutoInvites()
+end
+function A:UpdateAutoInviteProcessing()
+    local settings=self:AutoInviteSettings();local state=self.autoInviteState
+    local pending=settings.enabled and state and (#state.queue>0 or next(state.pending)~=nil or state.converting~=nil)
+    -- Whispers and roster/combat events wake idle processing. Only outstanding
+    -- requests need pacing, expiry and native conversion confirmation checks.
+    if pending then
+        if not processing then elapsed=0;processing=true;events:SetScript("OnUpdate",tick) end
+    else elapsed=0;processing=false;events:SetScript("OnUpdate",nil) end
+end
 events:SetScript("OnEvent",function(_,event,message,sender)
     if event=="ADDON_LOADED" then
         if message~="NauseRaidTools" then return end
-        ready=true;local settings=A:AutoInviteSettings();if settings.enabled and settings.guildOnly then A.Client:Call("GuildRoster") end
-    elseif ready and event=="CHAT_MSG_WHISPER" then A:HandleAutoInviteWhisper(message,sender)
-    elseif ready then
-        if event=="GUILD_ROSTER_UPDATE" then A.autoInviteGuildCache=nil end
+        A.autoInviteReady=true;local settings=A:AutoInviteSettings();if settings.enabled and settings.guildOnly then A.Client:Call("GuildRoster") end
         A:PumpAutoInvites()
+    elseif A.autoInviteReady and event=="CHAT_MSG_WHISPER" then A:HandleAutoInviteWhisper(message,sender)
+    elseif A.autoInviteReady then
+        if event=="GUILD_ROSTER_UPDATE" then A.autoInviteGuildCache=nil end
+        if A:AutoInviteSettings().enabled then A:PumpAutoInvites() end
     end
-end)
-events:SetScript("OnUpdate",function(_,dt)
-    if not ready then return end
-    elapsed=elapsed+dt;if elapsed<.5 then return end;elapsed=0;A:PumpAutoInvites()
-    local u=A.ui
-    if u and u.autoInviteStatus and u.settingsHub:IsShown() then u.autoInviteStatus:SetText(A:AutoInviteStatusText()) end
 end)

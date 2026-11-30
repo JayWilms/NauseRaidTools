@@ -35,6 +35,30 @@ function A:StyleButtonOutline(b)
     e.right:ClearAllPoints();e.right:SetPoint("TOPRIGHT",0,-pixel);e.right:SetPoint("BOTTOMRIGHT",0,pixel);e.right:SetWidth(pixel)
 end
 
+-- Shared meanings for action emphasis, selection and unavailable controls.
+function A:StyleActionButton(control,kind)
+    if not control or type(control.SetBackdropColor)~="function" or type(control.SetBackdropBorderColor)~="function" then return end
+    local primary=kind=="primary";local danger=kind=="danger"
+    control:SetBackdropColor(danger and .20 or primary and .19 or .12,danger and .055 or primary and .16 or .13,danger and .08 or primary and .09 or .15,1)
+    control:SetBackdropBorderColor(danger and .50 or primary and .75 or .26,danger and .15 or primary and .57 or .28,danger and .20 or primary and .18 or .31,1)
+end
+function A:SetSelectedButton(control,selected)
+    if not control then return end
+    control.nrtSelected=selected==true
+    self:StyleActionButton(control,selected and "primary" or "normal")
+end
+function A:SetControlReason(control,reason)
+    if not control then return end
+    control.nrtDisabledReason=reason
+    if control.nrtReasonHook then return end
+    control.nrtReasonHook=true
+    control:HookScript("OnEnter",function(b)
+        if b:IsEnabled()==false and b.nrtDisabledReason and GameTooltip then
+            GameTooltip:SetOwner(b,"ANCHOR_RIGHT");GameTooltip:AddLine(b.nrtDisabledReason,1,.82,.45,true);GameTooltip:Show()
+        end
+    end)
+    control:HookScript("OnLeave",function(b) if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end end)
+end
 function A:StyleDataRow(row,index)
     if row.SetBackdrop then row:SetBackdrop(nil) end
     row.shade=row:CreateTexture(nil,"BACKGROUND")
@@ -173,6 +197,34 @@ function A:CaptureManualBagSlot(bag,slot)
     return true
 end
 
+function A:HookManualLootBagButtons(callback)
+    if not callback then return end
+    self.manualLootBagButtons=self.manualLootBagButtons or setmetatable({},{__mode="k"})
+    local hooked=self.manualLootBagButtons
+    local function hook(control)
+        if not control or hooked[control] or type(control.HookScript)~="function" then return end
+        if pcall(control.HookScript,control,"OnClick",callback) then hooked[control]=true end
+    end
+    local function container(frame)
+        if not frame then return end
+        if type(frame.Items)=="table" then for _,control in ipairs(frame.Items) do hook(control) end end
+        if type(frame.EnumerateValidItems)=="function" then
+            pcall(function()
+                local count=0
+                for _,control in frame:EnumerateValidItems() do hook(control);count=count+1;if count>=500 then break end end
+            end)
+        end
+    end
+    container(ContainerFrameCombinedBags)
+    for index=1,math.min(NUM_CONTAINER_FRAMES or 13,20) do
+        local frame=_G["ContainerFrame"..index]
+        if frame then
+            container(frame)
+            for slot=1,100 do hook(_G["ContainerFrame"..index.."Item"..slot]) end
+        end
+    end
+end
+
 function A:InstallManualLootLinkHooks()
     if type(hooksecurefunc)~="function" then return end
     local installed=self.manualLootLinkHooks or {};self.manualLootLinkHooks=installed
@@ -207,6 +259,15 @@ function A:InstallManualLootLinkHooks()
         end)
         if ok then A:CaptureManualBagSlot(bag,slot) end
     end
+    self:HookManualLootBagButtons(bagClick)
+    if not installed.bagEvents then
+        local events=CreateFrame("Frame");installed.bagEvents=events
+        for _,event in ipairs({"BAG_OPEN","BAG_UPDATE_DELAYED","ADDON_LOADED"}) do pcall(events.RegisterEvent,events,event) end
+        events:SetScript("OnEvent",function()
+            local u=A.ui
+            if u and u.itemTools and u.itemTools:IsShown() then A:InstallManualLootLinkHooks() end
+        end)
+    end
     if not installed.bagLegacy and type(ContainerFrameItemButton_OnModifiedClick)=="function" then
         installed.bagLegacy=pcall(hooksecurefunc,"ContainerFrameItemButton_OnModifiedClick",bagClick)
     end
@@ -219,6 +280,7 @@ local function text(parent, value, size, x, y, width)
     local t = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     t:SetPoint("TOPLEFT", x, y)
     t:SetFont(STANDARD_TEXT_FONT, size)
+    if A.TrackAddonText then A:TrackAddonText(t,size) end
     if size>=14 then t:SetTextColor(0.86,0.76,0.49) else t:SetTextColor(0.84,0.86,0.89) end
     t:SetJustifyH("LEFT")
     if width then t:SetWidth(width) end
@@ -297,6 +359,7 @@ local function button(parent, label, x, y, width, action)
     b:GetPushedTexture():SetVertexColor(0.02,0.025,0.03,0.6)
     b:SetText(label)
     b:SetScript("OnClick", action)
+    if A.TrackAddonText then A:TrackAddonText(labelText);A:TrackAddonButton(b) end
     return b
 end
 
@@ -305,7 +368,7 @@ local function edit(parent, x, y, width, hint)
     e:SetSize(width, 26)
     e:SetPoint("TOPLEFT", x, y)
     A:StylePanel(e);e:SetBackdropColor(0.025,0.028,0.035,1)
-    e:SetFontObject("ChatFontNormal");e:SetTextColor(0.90,0.91,0.93)
+    e:SetFontObject("ChatFontNormal");if A.TrackAddonText then A:TrackAddonText(e) end;e:SetTextColor(0.90,0.91,0.93)
     e:SetTextInsets(8,8,0,0)
     e:SetAutoFocus(false)
     e:SetMaxLetters(500)
@@ -380,6 +443,7 @@ end
 
 function A:BuildUI()
     if self.ui then return end
+    self.nrtBuildingUI=true
     local u = {}
     self.ui = u
     local f = window("NauseRaidToolsMain", "Nause Raid Tools  |  Loot desk", 920, 620)
@@ -508,8 +572,8 @@ function A:BuildUI()
     u.responseSeconds = edit(c, 25, -265, 155, "Response time: 5â€“600 seconds")
     u.responseSeconds:SetMaxLetters(3)
     u.applyResponseTimer = button(c, "Apply response timer", 205, -265, 330, function()
-        A:Act("responseDuration", {duration = tonumber(u.responseSeconds:GetText())})
-        u.responseSeconds:ClearFocus()
+        local ok=A:Act("responseDuration", {duration = tonumber(u.responseSeconds:GetText())})
+        if ok~=false then A:SettingsFeedback("Response timer applied.","Responses");u.responseSeconds:ClearFocus() end
     end)
     u.councilList = text(c, "", 12, 20, -310, 530)
     u.councilList:SetHeight(65)
@@ -668,10 +732,11 @@ function A:BuildUI()
         A:ShowHistory(A.historyFilter,A.historyGuildBank)
     end)
     u.historySearch:SetScript("OnEnterPressed",function(box) box:ClearFocus() end)
-    u.historyMine=button(h,"My Rewards",20,-132,165,function()
+    u.historyAll=button(h,"All Awards",20,-132,105,function() A:ShowHistory() end)
+    u.historyMine=button(h,"My Awards",135,-132,105,function()
         if A.historyFilter==A.me then A:ShowHistory() else A:ShowHistory(A.me) end
     end)
-    u.historyGuildBank=button(h,"Guild Bank",195,-132,165,function()
+    u.historyGuildBank=button(h,"Guild Bank",250,-132,110,function()
         A:ShowHistory(nil,not A.historyGuildBank)
     end)
     u.historyExport=button(h,"Export CSV",680,-510,120,function() A:ShowHistoryExport() end)
@@ -755,7 +820,7 @@ function A:BuildUI()
     -- The loot check is a standalone destination, including when dismissed with Escape.
     local function hideOtherWindows()
         for _, frame in ipairs(A.allWindowFrames or {}) do
-            if frame ~= u.checkWindow then frame:Hide() end
+            if frame ~= u.checkWindow and frame ~= u.myAssignments and frame ~= u.buffReminders then frame:Hide() end
         end
         if GameTooltip then GameTooltip:Hide() end
     end
@@ -804,6 +869,7 @@ function A:BuildUI()
     u.lootPanels.timer.manage:HookScript("OnShow",function(f) if not A:IsMaster() then f:Hide() end end)
     self:InstallManualLootLinkHooks()
     for _,frame in ipairs(self.allWindowFrames) do self:RefreshWindowChrome(frame) end
+    self.nrtBuildingUI=nil
     self:RefreshWindowLayers()
 end
 
@@ -864,6 +930,10 @@ function A:CyclePopup(direction)
 end
 
 function A:Render()
+    -- Roster/login/background events do not need hidden Settings and editor
+    -- windows. Explicit entry points build them on first use; live LC state
+    -- still builds immediately so incoming loot/responses remain functional.
+    if not self.ui and not self.state then return end
     self:BuildUI()
     local u, s = self.ui, self.state
     self:LayoutReadableWindow(u.main)
@@ -907,7 +977,7 @@ function A:Render()
     self:SetSettingsToggle(u.selfVotes,s and s.selfVotes)
     u.applyResponseTimer:SetEnabled(self:CanConfigureRaid())
     u.responseSeconds:SetEnabled(self:CanConfigureRaid())
-    if u.responseSeconds:HasFocus() ~= true then u.responseSeconds:SetText(tostring(s and s.responseDuration or NauseRaidToolsDB.responseDuration or 60)) end
+    if u.responseSeconds.nrtSettingsDirty~=true and u.responseSeconds:HasFocus() ~= true then u.responseSeconds:SetText(tostring(s and s.responseDuration or NauseRaidToolsDB.responseDuration or 60)) end
     u.saveProfile:SetEnabled(self:CanConfigureRaid() and not self.demo)
     u.loadProfile:SetEnabled(self:CanConfigureRaid() and not self.demo)
     u.deleteProfile:SetEnabled(self:CanConfigureRaid() and not self.demo)
@@ -1186,6 +1256,10 @@ end
 function A:ShowHistory(player,guildBank)
     self:BuildUI()
     self:InitStorage()
+    if self.ui.archiveCompleted then
+        self.ui.archiveCompleted:SetShown(self:IsMaster())
+        self.ui.archiveCompleted:SetEnabled(self:IsMaster() and #self:ArchivableItems()>0)
+    end
     if type(player) ~= "string" then player = nil end
     guildBank=guildBank==true
     if guildBank then player=nil end
@@ -1208,7 +1282,7 @@ function A:ShowHistory(player,guildBank)
             row:SetScript("OnClick",function(r) A:ClickHistoryRecord(r.record) end)
             self.ui.historyRows[i]=row
         end
-        local values={tostring(h.winner or "Unknown"),date("%d/%m/%Y",h.time or 0),date("%H:%M:%S",h.time or 0),h.item or "Unknown item",h.responseLabel or self.responses[h.response] or "Unknown"}
+        local values={self:PlayerLabel(h.winner),date("%d/%m/%Y",h.time or 0),date("%H:%M:%S",h.time or 0),h.item or "Unknown item",h.responseLabel or self.responses[h.response] or "Unknown"}
         for j,value in ipairs(values) do row.cells[j]:SetText(value) end
         if self.historyDeleteMode and self.historyDeleteSelection[h.key] then row.shade:SetColorTexture(.50,.15,.20,.45)
         else row.shade:SetColorTexture(1,1,1,i%2==0 and .045 or .015) end
@@ -1216,10 +1290,11 @@ function A:ShowHistory(player,guildBank)
         lines[#lines+1]=table.concat(values," | ")..(h.timeSource~="award" and " [time observed]" or "")
     end
     for i=#records+1,#self.ui.historyRows do self.ui.historyRows[i]:Hide() end
-    self.ui.historyMine:SetText(player==self.me and "Back to All Rewards" or "My Rewards")
-    self.ui.historyGuildBank:SetText(guildBank and "Back to All Rewards" or "Guild Bank")
+    self.ui.historyMine:SetText("My Awards");self:SetSelectedButton(self.ui.historyMine,player==self.me)
+    self.ui.historyGuildBank:SetText("Guild Bank");self:SetSelectedButton(self.ui.historyGuildBank,guildBank)
+    self:SetSelectedButton(self.ui.historyAll,not player and not guildBank)
     if self.RenderHistorySyncUI then self:RenderHistorySyncUI() end
-    self.ui.historyScope:SetText((guildBank and "Guild Bank" or player and ("Player: "..player) or "All players").." | "..#records.." recorded awards; latest 500 retained."..(self.historyDeleteMode and (" Delete mode: "..self:HistoryDeleteCount().." selected. Click rows to select.") or " Click a row for audit."))
+    self.ui.historyScope:SetText((guildBank and "Guild Bank" or player and ("Player: "..self:FullDisplayName(player)) or "All players").." | "..#records.." recorded awards; latest 500 retained."..(self.historyDeleteMode and (" Delete mode: "..self:HistoryDeleteCount().." selected. Click rows to select.") or " Click a row for audit."))
     self.ui.historyText:SetText(#lines > 0 and table.concat(lines, "\n") or "No local records for this selection. This does not mean the player has never received loot.")
     if not self.ui.historyEmpty then self.ui.historyEmpty=text(self.ui.historyChild,"No recorded awards for this selection.",12,0,-8,890) end
     self.ui.historyEmpty:SetShown(#records==0)

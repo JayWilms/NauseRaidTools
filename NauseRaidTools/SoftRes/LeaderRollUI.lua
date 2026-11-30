@@ -40,7 +40,7 @@ function S:RenderLeaderRolls(force)
         f.item=label(f,64,-92,766);f.item:SetHeight(22);f.item:SetMaxLines(1);f.item:SetWordWrap(false)
         f.status=label(f,64,-118,766);f.status:SetHeight(20);f.status:SetMaxLines(1);f.status:SetWordWrap(false)
         f.explanation=label(f,20,-208,810,"GameFontHighlightSmall");f.explanation:SetHeight(28);S:SetTextRole(f.explanation,"muted")
-        f.primary=S:UIButton(f,"Stop rolls",20,-526,210,function()
+        f.primary=S:UIButton(f,"Stop Rolls",20,-526,210,function()
             local round=S.session and S.session.round
             if round and not round.closed then return S:Command("close") end
             if round and #round.winners>1 then return S:Command("reroll") end
@@ -51,14 +51,15 @@ function S:RenderLeaderRolls(force)
         f.input:SetScript("OnEscapePressed",function(e) e:ClearFocus() end)
         self:UIPlaceholder(f.input,"Item ID or item link")
         f.add=button("Add item",530,-174,135,function() return S:Command("roll "..f.input:GetText()) end)
-        f.stop=button("Stop rolls",680,-174,135,function() return S:Command("close") end);f.stop:Hide()
+        f.stop=button("Stop Rolls",680,-174,135,function() return S:Command("close") end);f.stop:Hide()
         local headers={"Player","Roll","Type","Has SR","Note"};local xs={20,280,345,410,480};local ws={250,60,60,65,335}
-        for i,text in ipairs(headers) do local header=label(f,xs[i],-244,ws[i]);header:SetText(text);S:SetTextRole(header,"heading") end
+        f.columnHeaders={}
+        for i,text in ipairs(headers) do local header=label(f,xs[i],-244,ws[i]);header:SetText(text);S:SetTextRole(header,"heading");f.columnHeaders[i]=header end
         f.scroll=self:CreateUIFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate");f.scroll:SetPoint("TOPLEFT",20,-266);f.scroll:SetSize(788,229)
         f.content=self:CreateUIFrame("Frame",nil,f.scroll);f.content:SetSize(788,1);f.scroll:SetScrollChild(f.content)
         f.scroll:HookScript("OnVerticalScroll",function(_,offset) if not S.rollScrollRendering then S.rollScrollOffset=offset;S:RenderLeaderRolls() end end)
         f.rows={};local innerX={0,260,325,390,460};ws[5]=320
-        for i=1,11 do
+        for i=1,30 do
             local row={};f.rows[i]=row
             row.frame=S:CreateUIFrame("Frame",nil,f.content);row.frame:SetSize(788,24);row.frame:EnableMouseWheel(true)
             row.frame:SetScript("OnMouseWheel",function(_,delta) local fn=f.scroll:GetScript("OnMouseWheel");if fn then fn(f.scroll,delta) end end)
@@ -70,17 +71,17 @@ function S:RenderLeaderRolls(force)
         end
         f.page=label(f,20,-503,810,"GameFontHighlightSmall");S:SetTextRole(f.page,"muted")
         f.award=f.primary
-        f.cancel=button("Clear / cancel item",245,-526,180,function() return S:Command("cancel") end)
+        f.cancel=button("Clear / Cancel Item",245,-526,180,function() return S:Command("cancel") end)
         button("Awards",635,-526,195,function() S:ShowAwardQueue();return true end)
         f.ms=button("MS",20,-570,115,function() return S:ClickNativeRoll("MS",f.key) end)
         f.os=button("OS",145,-570,115,function() return S:ClickNativeRoll("OS",f.key) end)
         f.pass=button("Pass",270,-570,115,function() if f.key~=S:RollKey() then return false,"Item changed." end;return S:Request("pass") end)
         local help=label(f,405,-577,410);help:SetText("One roll window. Repeats are shown; invalid rolls cannot win.");S:SetTextRole(help,"muted")
-        f.itemHover=S:CreateUIFrame("Frame",nil,f);f.itemHover:SetPoint("TOPLEFT",20,-88);f.itemHover:SetSize(810,48);f.itemHover:EnableMouse(true)
-        f.itemHover:SetScript("OnEnter",function() if f.link and GameTooltip then GameTooltip:SetOwner(f.itemHover,"ANCHOR_RIGHT");GameTooltip:SetHyperlink(f.link);GameTooltip:Show() end end)
+        f.itemHover=S:CreateUIFrame("Frame",nil,f);f.itemHover:SetPoint("TOPLEFT",20,-88);f.itemHover:SetSize(36,48);f.itemHover:EnableMouse(true)
+        f.itemHover:SetScript("OnMouseUp",function(_,mouse) if mouse=="LeftButton" then S:ShowItemDetails(f.itemHover,S.session and S.session.round and S.session.round.item or (S:LatestAward() or {}).item) end end)
         f.itemHover:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
     end
-    local f=self.leaderRollUI;f.key=self:RollKey()
+    local f=self.leaderRollUI;if self.LayoutManagerWindow then self:LayoutManagerWindow(f) end;f.key=self:RollKey()
     if self.rollUI then self.rollUI:Hide() end
     local last=self:LatestAward();local item=r and r.item or (last and last.item)
     local link;local db=A.ItemLibrary and A:ItemLibrary()
@@ -93,7 +94,7 @@ function S:RenderLeaderRolls(force)
     local status,explanation,role
     if not r then
         status=last and ("AWARDED: "..self:PlayerText(last.winner).." — "..last.tier.." "..last.roll.." · "..self:AwardStatusText(last.status)) or "No active item"
-        explanation=last and "Award recorded. View delivery opens this award; delivery is tracked separately." or "Queue an item from Loot, or enter an item ID/link above. Only one item rolls at a time."
+        explanation=last and "Award recorded. View Delivery opens this award; delivery is tracked separately." or "Queue an item from Loot, or enter an item ID/link above. Only one item rolls at a time."
         role=last and "ready" or "muted"
     elseif r.closed then
         if #r.winners>1 then
@@ -102,7 +103,7 @@ function S:RenderLeaderRolls(force)
             role="attention"
         elseif #r.winners==1 then
             status="WINNER: "..self:PlayerText(r.winners[1]).." — "..r.tier.." "..r.best
-            explanation="Review the winner, then Award winner. Confirming records the award; delivery is tracked separately."
+            explanation="Review the winner, then Award Winner. Confirming records the award; delivery is tracked separately."
             role="ready"
         else
             status="No eligible winner";explanation="No valid rolls remain. Clear/cancel this item, then queue it again if needed.";role="attention"
@@ -134,7 +135,7 @@ function S:RenderLeaderRolls(force)
             elseif entry.tier=="MS" then note="Eligible · Behind valid SR rolls"
             else note="Eligible · Behind valid SR and MS rolls" end
         end
-        local texts=entry and {entry.player..(entry.additional>0 and (" (roll "..(entry.additional+1)..")") or ""),tostring(entry.value),entry.tier,entry.hasSR and "Yes" or "—",note} or {"","","","",""}
+        local texts=entry and {self:PlayerText(entry.player)..(entry.additional>0 and (" (roll "..(entry.additional+1)..")") or ""),tostring(entry.value),entry.tier,entry.hasSR and "Yes" or "—",note} or {"","","","",""}
         for col,l in ipairs(row) do l:SetText(texts[col]);self:SetTextRole(l,entry and entry.valid and "body" or "muted") end
         if entry then local c=S:PlayerPresentation(entry.player);if c and entry.valid then row[1]:SetTextColor(c.r,c.g,c.b) end end
         if leading then self:SetTextRole(row[2],"heading");row.shade:SetColorTexture(.32,.26,.10,.45)
@@ -143,7 +144,7 @@ function S:RenderLeaderRolls(force)
     self.rollScrollRendering=nil
     f.page:SetText(#sorted.." roll entries · Scroll to browse · Valid SR > MS > OS, highest roll first")
     f.input:SetEnabled(not r);f.add:SetEnabled(not r);f.cancel:SetEnabled(r~=nil)
-    f.primary:SetText(not r and (last and "View delivery" or "Queue an item") or (not r.closed and "Stop rolls" or (#r.winners>1 and "Reroll tied players" or (#r.winners==0 and "No eligible rolls" or "Award winner"))))
+    f.primary:SetText(not r and (last and "View Delivery" or "Queue an item") or (not r.closed and "Stop Rolls" or (#r.winners>1 and "Reroll Tied Players" or (#r.winners==0 and "No Eligible Rolls" or "Award Winner"))))
     f.primary:SetEnabled(not r and last~=nil or (r~=nil and (not r.closed or #r.winners>0)))
     if force or (r and self.shownLeaderKey~=f.key) then self.shownLeaderKey=f.key;f:Show() end
 end

@@ -1,4 +1,264 @@
-Nause Raid Tools 0.12.0-alpha.108 - private testing build
+Nause Raid Tools 0.12.0-alpha.120 - private testing build
+
+ALPHA.120 - PLAIN ITEM NAMES IN ANNOUNCEMENTS
+- LC tracked-item, response and award announcements use plain item names
+  instead of hyperlinks rejected by the native chat validator.
+- Shared chat formatting removes hyperlinks, colour codes and icon markup
+  while preserving visible item names and ordinary message separators.
+- SoftRes group announcements and local test output use plain item names;
+  long messages split within chat limits without breaking UTF-8 characters.
+- SR whisper replies receive the same plain-text protection.
+- Assignment and Raid Check announcement paths apply the shared formatter.
+- Item links remain available in the addon windows and incoming SR commands.
+
+Includes alpha.119 confirmed-award send handling and previous fixes.
+Main loot protocol 19; assignment contract 10. Native testing still required.
+
+PREVIOUS BUILD NOTES
+Nause Raid Tools 0.12.0-alpha.119 - private testing build
+
+ALPHA.119 - LOOT COUNCIL AWARD ANNOUNCEMENTS
+- Confirmed loot actions announce after the reducer/history commit and before
+  transport/interface refreshes, so a later display error cannot suppress them.
+- LC announcements prefer the native global chat-send path, with a checked
+  modern fallback. Report local failures without undoing the recorded award.
+- Keep the existing leader, live-raid, settings and automatic-assignment gates.
+
+Includes alpha.118 loading, full-name chat colours and Add Loot compatibility.
+Main loot protocol 19; assignment contract 10. Native testing still required.
+
+PREVIOUS BUILD NOTES
+Nause Raid Tools 0.12.0-alpha.118 - private testing build
+
+ALPHA.118 - LOADING AND ADD LOOT COMPATIBILITY
+- SoftRes item loading is limited to selected dungeons/raids. AtlasLoot uses
+  a scoped ID index; generic providers are filtered before item-data requests.
+- Removed the reservation window's per-frame catalogue loader. Small timed
+  batches and coalesced item-result refreshes reduce bursts of loading work.
+- NRT clients colour complete player names in NRT group announcements while
+  preserving item hyperlinks. No custom colour escapes are sent to group chat.
+- Add Loot also captures native bag-button clicks directly, including buttons
+  created after the dialog opens, retaining exact-copy and role checks.
+- Named-colour item hyperlinks are normalised to validated item hyperlinks.
+
+Includes alpha.117 announcement cleanup and previous assignment fixes.
+Main loot protocol 19; assignment contract 10. Native testing still required.
+
+PREVIOUS BUILD NOTES
+Nause Raid Tools 0.12.0-alpha.117 - private testing build
+
+ALPHA.117 - COMPACT ANNOUNCEMENTS
+- Assignment announcements group blessings by player and combine short entries
+  into fewer messages, with compact headings and safe UTF-8 packet boundaries.
+- Local assignment tests no longer print a second addon prefix.
+- Raid Check combines short issue lists while retaining full player names and
+  the distinction between confirmed missing effects and unavailable buff data.
+- SoftRes opening instructions use two messages instead of three, retaining
+  all three whisper commands, names/links, repeated picks and x2 guidance.
+- Live SoftRes broadcasts no longer print a duplicate local copy. Solo/test
+  output and local fallback for unavailable or failed chat sending remain.
+- Loot Council's item batching and critical roll, tie and award details remain.
+
+Includes alpha.116 event-driven assignment refresh and blessing-removal fixes.
+Main loot protocol 19; assignment contract 10. Native testing still required.
+
+PREVIOUS BUILD NOTES
+Nause Raid Tools 0.12.0-alpha.116 - private testing build
+
+ALPHA.116 - ASSIGNMENT REFRESH AND BLESSING REMOVAL
+- Assignment windows no longer redraw every second while idle. Roster,
+  leadership, connection, player flags/names, roles and combat changes queue
+  a coalesced refresh. Assignment edits and shared updates still refresh the UI.
+- The independent shared-assignment synchronization heartbeat is retained.
+- Choosing Unassigned on a blessing clears that Paladin's saved coverage for
+  that blessing and primary/backup position. Other casters and blessings stay.
+- Blessing names and Assigned status now reflect saved coverage; unapplied
+  Paladin choices are kept in the Target Classes draft only.
+
+Includes alpha.115 roster, kick planning, toggle and menu fixes.
+Main loot protocol 19; assignment contract 10. Native testing still required.
+
+PREVIOUS BUILD NOTES
+Nause Raid Tools 0.12.0-alpha.115 - private testing build
+
+ALPHA.115 - ASSIGNMENT INTERFACE FIXES
+- Removed the redundant Blessings class selector. Each blessing now uses its
+  Target Classes menu with the same On/Off switches as Settings.
+- Target Classes and Tranq Rotation retain draft picks through background
+  refreshes. Stale plans, changed bosses/tabs and lost permissions close them.
+- Kicks now contains Configure Targets and Auto-Assign. Removed the separate
+  top Kick Rotations button and kick-planning controls from CC & Tranqs.
+- Roster opens Current Group (class-coloured names, groups and online status)
+  or Raid-Helper import/comparison. Solo Test shows practice players.
+- Open Assignments works without selecting a pre-pull issue, including on an
+  empty plan. Reassign Assignments opens a player picker when assignments exist.
+- Reassignment controls and messages use Assignments consistently.
+
+Includes alpha.114 features and alpha.113 responsiveness fixes.
+Main loot protocol 19; assignment contract 10. Native testing still required.
+
+PREVIOUS BUILD NOTES
+Nause Raid Tools 0.12.0-alpha.114 - private testing build
+
+ALPHA.114 - ASSIGNMENT PLANNING AND RAID PREPARATION
+- Raid-Helper JSON import with preview, multiple characters per Discord ID,
+  manual ambiguous matching and live roster comparison.
+- Eligible replacement players can inherit outgoing members' assignments;
+  weekly roster imports preserve the saved raid plan.
+- Raid-wide buff primary/backup coverage, Prayer of Spirit, Priest suggestions
+  and Kings/Might/Wisdom target-class checklists.
+- Buff reminders refresh on changes/expiry, with a 10-second visibility fallback.
+  They pause during combat and keep independent recipient expiry checks.
+- Boss kick targets, priorities, ordered rotations, coverage/gap preview and
+  atomic apply; existing manual kickers remain assigned.
+- Up to four ordered Hunters per Tranq target with personal positions.
+- Debuff auto-assignment and boss Dispel/Decurse/Purge requirements with
+  primary/backup coverage and gap previews.
+- Cleanup backups receive a one-time Covering notice when needed, delayed in
+  combat, independently of whether the Pre-Pull Check window is open.
+- Optional officer Pre-Pull Check and My Assignments shortcut combine coverage,
+  kicks, backups and available ready-check replies.
+- Cleaner assignment controls, secondary Save Targets Only action and compact
+  announcement previews.
+- All ten Molten Core practice bosses. Sulfuron has four two-kicker targets;
+  Magmadar starts with two Hunters (expandable to four); Majordomo has four
+  Sheep targets with deliberate unfilled slots. Cleanup rows start blank.
+
+All 44 automated suites passed, including feature and integration regressions.
+Native client and multi-player behaviour still require in-game testing.
+Main loot protocol: 19. Assignment contract: 10. Update every group member.
+Includes alpha.113 startup, font, dragging, search and Raid Check layout fixes.
+
+PREVIOUS BUILD NOTES
+Nause Raid Tools 0.12.0-alpha.113 - private testing build
+
+ALPHA.113 - WINDOW RESPONSIVENESS AND STARTUP
+- Inactive login/roster/background renders defer the hidden interface until it
+  is needed. Active Loot Council state still initialises response/council UI.
+- UI construction batches layer/font work. Unchanged layer refreshes no longer
+  rescan existing window trees or bulk-reapply fonts. Dynamic text keeps the
+  saved size; real text-size changes update existing controls. Font writes and
+  private font clones are cached.
+- Per-frame dragging/resizing lock checks no longer run full settings validation
+  or scan loot history. Global/per-window locks, live changes and saved layouts
+  retain their existing behaviour.
+- Search hints hide while focused or typing. The catalogue no longer overwrites
+  the placeholder update handler; live filtering remains debounced.
+- Raid Check Settings, Auto Height and Close have matching sizes/alignment and
+  10-pixel gaps in both Players and By Issue views.
+
+Validation: all 43 automated suites passed. Targeted checks cover 1,000 lock
+reads without repeated storage setup, 100 unchanged font refreshes without tree
+rescans/font writes, deferred startup, saved sizes, active LC rendering, scales,
+window edges, lock changes, search placeholders and footer geometry.
+Actual Forever reload/frame-time improvement requires in-game comparison.
+Main loot protocol remains 19; assignment contract remains version nine.
+
+Install only the NauseRaidTools folder. Update participating members to alpha.113
+for consistent testing. Includes all alpha.112 features.
+
+ALPHA.112 - SOFTRES AND INTERFACE POLISH
+- Reservations: personal My Favourites view and yellow item stars, saved per
+  character for future runs. Only favourites in the selected content are shown.
+  Bookmarks never reserve items or use SR slots.
+- Search filters the selected list as you type, including favourites and boss
+  loot. Clearing restores the full list. The Search Results button is removed.
+- Reservations item details appear on mouseover; equipment comparisons are hidden.
+- Overview uses Player / Reserved Items / Status columns, class-coloured names,
+  larger icons, grouped duplicate picks (x2), wrapping and raid scrolling. Missing
+  includes partial submissions and accounts for consumed award slots.
+- SR announcements are labelled Post SR Instructions or Preview SR Info in tests.
+- Import Reservations has a visible paste area, two labelled steps, named items,
+  duplicate counts, inline validation and a separate Import Reservations action.
+  Existing picks are replaced only for listed players; success is confirmed.
+- Post Assignments opens a scrollable preview: Selected Section, Boss Changes
+  Only, or Assignment Reminder. It shows the destination/message count, skips
+  unfilled rows, groups kick rotations and tank/healer teams, and blocks stale
+  posting after plan/permission changes. Tests preview locally without group chat.
+- Addon compartment: NRT name/icon, left-click Main Menu and right-click Settings.
+  It works independently of the optional minimap button where supported.
+- Display > Text Size: personal Small / Normal / Large fonts.
+- Display > Window Layout Modes: isolated Full/Compact previews for Responses,
+  Voting and Timer; Use This Layout explicitly saves the selected personal mode.
+- Settings prompts Save & Continue / Discard / Keep Editing for unsaved fields
+  when switching tabs. Invalid or conflicting edits remain available to correct.
+- Raid Check title bar follows the Players / By Issue window dimensions.
+- SR Loot/Timer/award captions refresh native/catalogue item names instead of
+  keeping ID-only placeholders. The SoftRes Run separator no longer garbles text.
+
+Validation: 43 automated suites, including browser search/favourites, import,
+announcement, font, layout and 40-player overview simulations. Native in-game
+review remains required, including Forever addon-compartment visibility/clicks.
+Main loot protocol remains 19; assignment contract remains version nine.
+
+Install only the NauseRaidTools folder. Update participating group members to
+alpha.112 for consistent shared testing. Includes all alpha.111 features.
+
+ALPHA.111 - INTERFACE STREAMLINING
+Settings distinguishes personal controls, saved setup and active raid settings.
+Fields that need Save/Apply show unsaved drafts and explicit success feedback;
+invalid response names and warning timing keep the draft. Raid Check and History
+use explicit, highlighted filters. Full class-coloured display names are used
+in History, Version Check, Council membership and SoftRes roll results.
+Pre-Raid Loot Check preserves My Assignments and Assigned Buffs windows.
+
+All Assignments lists raid defaults once, then boss-specific changes, including
+reassigned duties. Individual boss views still show their complete effective
+assignments. Editor dropdowns label Raid/Boss values and can restore raid-wide
+defaults; linked healer duties remain valid when a tank override is removed.
+Save Raid is explained separately from changes shared with the current group.
+
+SoftRes Overview, Reservations, Rolls and Awards can resize and share their
+chosen size across tabs. Lists grow without shrinking fonts or icons. Award
+corrections use space within the window. Submission status and Remove actions
+are explicit. Click item icons/roster items for details instead of hover panels.
+Settings > Advanced shows a shared test status, host and End Test control;
+only the shared host can end it, outside combat. Closing windows keeps tests
+running. Action emphasis, disabled explanations and obsolete help paths are
+cleaned up. Validation: 38 suites, including 114 interface checks. No loot or
+roll priority changes. Native in-game checks still needed.
+
+Includes all alpha.110 features. Install only the NauseRaidTools folder.
+Update all participating group members to alpha.111 for shared testing.
+
+ALPHA.110
+Settings: every tab now uses collapsible section headers matching Loot
+Configuration. Responses shares the header styling and its preview can fold.
+Sections retain their open state while switching tabs during the current login.
+Closed sections release text focus, close dropdowns and shorten the scroll area.
+Council membership growth, late test controls and resizing remain supported.
+
+Assignments: Buffs supports Add Player/Remove rows for each spell, with separate
+class-filtered player, coverage and backup dropdowns. Group Healing is available
+beside Tank Healing under Tanks & Healers, with Add Healer and group coverage.
+Raid-wide defaults inherit to bosses, with individual boss overrides preserved.
+Buffing remains raid-wide. Personal assignments and reminders merge coverage.
+Kicks has its own tab, separate from CC & Tranqs. Each marker starts with two
+positions; Add Player extends the ordered rotation. Extra positions can be
+removed. My Assignments and announcements show Interrupt 1st, 2nd, etc.
+This is a planned rotation, without automatic cooldown or next-kicker tracking.
+Assignment messages use version nine: update every participating group member
+to alpha.110 before shared assignment testing. The main loot protocol stays 19.
+
+Minimap: the NRT logo opens the main menu with left-click and Settings with
+right-click. Drag it around the minimap. Position and visibility are saved per
+character; visibility is controlled under Settings > Display > Minimap.
+
+Also fixes the Loot Council test button remaining on End Test after ending a
+shared test. Closing its windows alone still leaves the test running.
+
+Validation: 37 automated suites, including 388 Settings section checks, minimap
+controls, assignment rotations, repeated buff rows, group healing and shared
+LC test cleanup. Native in-game testing remains necessary.
+Includes all alpha.109 features. Install only the NauseRaidTools folder.
+
+ALPHA.109
+My Assignments can now shrink to 240 UI units wide, down from 340. Narrow
+layouts show the raid name without the repeated test prefix. Grouped markers
+wrap above the healer name when needed, including all eight markers, so they
+fit without squeezing the text. Existing saved widths remain; use the corner
+grip to resize. Reopening and auto-height preserve the chosen narrow width.
+Includes all alpha.108 features. Install only the NauseRaidTools folder.
 
 ALPHA.108 - ONE ADDON
 Loot Council and SoftRes now ship together inside NauseRaidTools. Install only

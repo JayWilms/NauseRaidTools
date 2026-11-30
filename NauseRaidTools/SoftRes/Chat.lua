@@ -153,9 +153,11 @@ function S:ProcessReserveChat(text,sender)
         end
     end
     for _,reply in ipairs(replies or {tostring(why or "Reservation request rejected.")}) do
-        local response="[Nause SR] "..(self.test and "TEST: " or "")..reply
+        local response=A:PlainAnnouncementText("[Nause SR] "..(self.test and "TEST: " or "")..reply)
         if self.test and not self.testGroup then self:Print(response)
-        elseif type(SendChatMessage)=="function" then SendChatMessage(response:sub(1,240),"WHISPER",nil,sender) end
+        elseif type(SendChatMessage)=="function" then
+            for _,packet in ipairs(A:AnnouncementPackets(response)) do SendChatMessage(packet,"WHISPER",nil,sender) end
+        end
     end
     return ok,why
 end

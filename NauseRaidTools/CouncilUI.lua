@@ -332,8 +332,8 @@ function A:RenderCouncilTable(item, candidates, draft)
     self.ui.votingLoot:SetShown(self:IsMaster())
     local u = self.ui
     local empty
-    if not self.state then empty="No active session.\nThe raid leader can start one in Settings > Tools."
-    elseif #self.state.items==0 then empty="No loot queued.\nThe master looter can queue items from Loot / Trade."
+    if not self.state then empty="No active session.\nThe raid leader can start one in Settings > Session."
+    elseif #self.state.items==0 then empty="No loot queued.\nThe master looter can queue items from Loot."
     elseif not item then empty="Select an item on the left to view its responses."
     elseif not (self:IsCouncil() or self:IsMaster()) then empty="Council voting is available to council members and the master looter."
     elseif #candidates==0 then

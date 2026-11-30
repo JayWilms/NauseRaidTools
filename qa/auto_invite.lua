@@ -108,4 +108,51 @@ check(a.ui.autoInviteToggles.enabled.toggleOn and not a.ui.autoInviteToggles.con
 a.ui.autoInviteKeyword:SetText("custom");a.ui.autoInviteSave:GetScript("OnClick")();check(a:AutoInviteSettings().keyword=="custom","Save keyword button failed")
 a.ui.autoInviteKeyword:SetText("enter");a.ui.autoInviteKeyword:GetScript("OnEnterPressed")();check(a:AutoInviteSettings().keyword=="enter","Enter keyword save failed")
 a.ui.autoInviteToggles.enabled:GetScript("OnClick")();check(not a:AutoInviteSettings().enabled,"settings enable toggle failed")
-print("Auto Invite: "..checks.." checks passed; keyword, guild, character settings, native party/raid permissions, pacing, pending slots, conversion confirmation, expiry, combat, test isolation and UI")
+-- Idle clients have no repeating invite timer; events wake work and pending
+-- requests keep their expiry, pacing and native confirmation safeguards.
+local frame=a.autoInviteEvents
+local function event(name,...) rawget(frame,"_scripts").OnEvent(frame,name,...) end
+local function tick(seconds)
+ for i=1,seconds*2 do now=now+.5;local update=rawget(frame,"_scripts").OnUpdate;if update then update(frame,.5) end end
+end
+reset();a:SetAutoInviteSetting("enabled",false)
+check(not rawget(frame,"_scripts").OnUpdate,"disabled invite timer still running")
+a:SetAutoInviteSetting("enabled",true)
+check(not rawget(frame,"_scripts").OnUpdate,"enabled idle invite timer still running")
+local context=a.AutoInviteContext;local contexts=0
+function a:AutoInviteContext(...) contexts=contexts+1;return context(self,...) end
+tick(60);event("CHAT_MSG_WHISPER","unrelated","Other-Test")
+check(contexts==0,"idle/non-keyword processing scanned the group")
+event("CHAT_MSG_WHISPER","inv","Pending-Test")
+check(invites[1]=="Pending-Test" and rawget(frame,"_scripts").OnUpdate,"pending invite did not wake timer")
+tick(46)
+check(not rawget(frame,"_scripts").OnUpdate and next(a.autoInviteState.pending)==nil,"expired pending invite kept timer awake")
+event("CHAT_MSG_WHISPER","inv","Next-Test")
+roster={"Lead-Exe","Next-Test"};event("GROUP_ROSTER_UPDATE")
+check(not rawget(frame,"_scripts").OnUpdate,"joined invite did not put timer to sleep")
+reset();combat=true;event("CHAT_MSG_WHISPER","inv","Combat-Test")
+check(#invites==0 and rawget(frame,"_scripts").OnUpdate,"combat request lost its pending processor")
+combat=false;event("PLAYER_REGEN_ENABLED")
+check(invites[1]=="Combat-Test","combat event did not resume invitation")
+a:SetAutoInviteSetting("enabled",false);tick(60)
+check(#invites==1 and not rawget(frame,"_scripts").OnUpdate,"disable failed to stop pending processor")
+reset();a:SetAutoInviteSetting("convert",true)
+roster={"Lead-Exe","A-Test","B-Test","C-Test","D-Test"};event("GROUP_ROSTER_UPDATE")
+check(converts==1 and rawget(frame,"_scripts").OnUpdate,"full-party event did not start conversion without a queued whisper")
+raid=true;event("GROUP_ROSTER_UPDATE")
+check(not rawget(frame,"_scripts").OnUpdate,"confirmed conversion kept idle timer awake")
+reset();a:SetAutoInviteSetting("convert",true)
+roster={"Lead-Exe","A-Test","B-Test","C-Test","D-Test"};event("GROUP_ROSTER_UPDATE");tick(9)
+check(converts==1 and a.autoInviteState.convertBlocked and not rawget(frame,"_scripts").OnUpdate,"conversion timeout retried or retained idle timer")
+a.AutoInviteContext=context
+-- A saved custom word must remain active across the actual Settings switches;
+-- re-saving the keyword is never needed to activate a new whisper request.
+reset();a.ui.autoInviteKeyword:SetText("nause");a.ui.autoInviteSave:GetScript("OnClick")();a:RenderSettings()
+local toggle=a.ui.autoInviteToggles.enabled
+toggle:GetScript("OnClick")(toggle)
+check(not a:AutoInviteSettings().enabled and a.ui.autoInviteKeyword:GetText()=="nause","disabling changed the displayed saved keyword")
+toggle:GetScript("OnClick")(toggle)
+check(a:AutoInviteSettings().enabled and a:AutoInviteSettings().keyword=="nause","re-enabling lost the saved keyword")
+event("CHAT_MSG_WHISPER","nause","Toggle-Test")
+check(invites[1]=="Toggle-Test","re-enabled custom keyword required Save before inviting")
+print("Auto Invite: "..checks.." checks passed; idle sleep/event wake, keyword, guild, character settings, native party/raid permissions, pacing, pending slots, conversion confirmation, expiry, combat, test isolation and UI")

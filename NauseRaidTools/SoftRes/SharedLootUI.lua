@@ -70,7 +70,7 @@ function S:RenderSharedLootUI()
         return a.id<b.id
     end)
     p.count=#rows;p.page=math.min(p.page,math.max(0,math.ceil(#rows/visible)-1))
-    p.summary:SetText("SoftRes Run â€” "..#rows.." collected copies | "..pending.." pending awards | "..#(s.pugQueue or {}).." queued | Queue starts SR / MS / OS rolling")
+    p.summary:SetText("SoftRes Run | "..#rows.." collected copies | "..pending.." pending awards | "..#(s.pugQueue or {}).." queued | Queue starts SR / MS / OS rolling")
     p.empty:SetShown(#rows==0);p.empty:SetText("No loot collected yet.\nUses the same holder bag reports as Guild Run; fresh eligible drops appear after looting. Manual item entry remains available.")
     local discovered=false;self.seenPugLoot=self.seenPugLoot or {}
     for _,entry in ipairs(rows) do if not self.seenPugLoot[s.id..":"..entry.id] then self.seenPugLoot[s.id..":"..entry.id]=true;discovered=true end end
@@ -80,7 +80,7 @@ function S:RenderSharedLootUI()
         bind(row,"OnClick",function() if row.tracked then S.selectedPugLoot=row.tracked;A:RenderLootWindows() end end)
         if entry then
             local h=self:LootAward(entry);local remaining,label=A:TradeRemaining(entry)
-            row.icon:SetTexture(A:ItemIcon(entry));row.caption:SetText(A:FitTimerItemName(entry.link,row.holderMeasure,row.caption:GetWidth()));row.caption:SetTextColor(1,1,1)
+            row.icon:SetTexture(A:ItemIcon(entry));row.caption:SetText(A:FitTimerItemName(self:ReservationItemText(tonumber(entry.link:match("item:(%d+)")),entry.link),row.holderMeasure,row.caption:GetWidth()));row.caption:SetTextColor(1,1,1)
             row.detail:SetText((self.selectedPugLoot==entry.id and "Selected | " or "")..entry.status)
             local name,status,color=A:LootHolderInfo(entry.holder);row.holder:SetText(A:FitTimerItemName(name,row.holderMeasure,row.holder:GetWidth()));row.holderStatus:SetText(status or "")
             row.holder:SetTextColor(color and color.r or 1,color and color.g or 1,color and color.b or 1)
@@ -119,7 +119,7 @@ function S:RenderSharedLootUI()
     p.previous:Hide();p.next:Hide();p.pageLabel:Hide()
     A:SizeLootScroll(p.scroll,p.child,#rows,44)
     p.selectionIcon:SetShown(entry~=nil);if entry then p.selectionIcon:SetTexture(A:ItemIcon(entry)) end
-    p.selection:SetText(entry and (entry.link.." | Reported holder: "..self:DisplayPlayerName(entry.holder).."\nPuG Run: Queue opens one shared SR / MS / OS roll; delivery is confirmed separately.") or "Select collected loot first.")
+    p.selection:SetText(entry and (self:ReservationItemText(tonumber(entry.link:match("item:(%d+)")),entry.link).." | Reported holder: "..self:DisplayPlayerName(entry.holder).."\nSoftRes Run: Queue opens one shared SR / MS / OS roll; delivery is confirmed separately.") or "Select collected loot first.")
     if u.itemToolsButton then
         bind(u.itemToolsButton,"OnClick",function() if S:ShowResults() then S.leaderRollUI.input:SetFocus() end end)
         u.itemToolsButton:SetText("Add item");u.itemToolsButton:SetEnabled(self:IsHost())
@@ -161,6 +161,6 @@ function S:Render(...) srRender(self,...);A:RenderLootWindows() end
 local settings=A.RenderSettings
 function A:RenderSettings(...)
     local result=settings(self,...)
-    if S.session then self:RenderLootWindows() end
+    if result and S.session then self:RenderLootWindows() end
     return result
 end

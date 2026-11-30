@@ -59,10 +59,17 @@ function S:AnnounceTiedPlayers(round,reroll)
     if message~=prefix then self:Announce(message) end
 end
 function S:Announce(text,channel)
-    self:Print(text)
+    text=A:PlainAnnouncementText(text)
     channel=channel or "RAID"
     local grouped=(channel=="RAID" and A.Client:InRaid()) or (channel=="PARTY" and A.Client:InGroup())
-    if type(SendChatMessage)=="function" and grouped then SendChatMessage("[Nause SR] "..text,channel) end
+    if type(SendChatMessage)=="function" and grouped then
+        for _,packet in ipairs(A:AnnouncementPackets(text,"[Nause SR] ")) do
+            local ok,result=pcall(SendChatMessage,packet,channel)
+            if not ok or result==false then self:Print(packet:sub(12)) end
+        end
+        return
+    end
+    self:Print(text)
 end
 function S:AnnounceSession()
     if not self:IsHost() then return false,"Only the hosting leader can announce this SoftRes run." end
@@ -77,8 +84,7 @@ function S:AnnounceSession()
     if session.locked then
         self:Announce("Reservations are locked. Whisper "..host.." !mysr to check your confirmed reserves.",channel)
     else
-        self:Announce("Whisper "..host..": !sr Item Name to reserve; !removesr Item Name to remove; !mysr to view your reserves.",channel)
-        self:Announce("Item links also work. Repeat an item or add x2 for two reserves. You do not need the addon.",channel)
+        self:Announce("Whisper "..host..": !sr item name/link (repeat or x2); !removesr item name/link; !mysr. No addon needed.",channel)
     end
     return true
 end

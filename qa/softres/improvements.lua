@@ -132,6 +132,7 @@ function a:ItemLibrary() return {Search=function() return {{id=900001}} end,GetN
 assert(s:StartCatalogue());s:CatalogueStep()
 check(s.cataloguePending[900001] and not s.catalogue[900001],"missing metadata was discarded")
 available=true;s.catalogueEvents._scripts.OnEvent(nil,"GET_ITEM_INFO_RECEIVED",900001,true)
+s:FlushCatalogueUpdates()
 check(s.catalogue[900001] and not s.cataloguePending[900001],"loaded item did not recover")
 local rows=s:BrowserResults(nil,nil,"Delayed");check(#rows==1 and rows==s:BrowserResults(nil,nil,"Delayed"),"search results not cached")
 -- Strict deadlines and no automatic award remain unchanged.

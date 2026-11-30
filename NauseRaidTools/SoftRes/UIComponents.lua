@@ -22,32 +22,52 @@ function S:AwardStatusText(status)
     if status=="cancelled" then return self:ColoredText("Cancelled","muted") end
     return self:ColoredText(status or "Unknown status","muted")
 end
-function S:ReservationItemText(id,fallback)
+-- A generated ID-only hyperlink carries identity, not a resolved item name.
+-- Prefer fresh native/catalogue data and never let that placeholder mask it.
+function S:ReservationItemText(id,fallback,knownName)
+    local function caption(value)
+        if type(value)~="string" then return end
+        local linked=value:match("item:(%d+)")
+        if linked and tonumber(linked)~=id then return end
+        local label=value:match("|h%[(.-)%]|h")
+        if not label then
+            if linked or value:find("|",1,true) then return end
+            label=value:match("^%[(.-)%]$") or value
+        end
+        label=label:match("^%s*(.-)%s*$")
+        if label=="" or label:find("[|%c%[%]]") then return end
+        local lower=label:lower()
+        if lower=="item "..id or lower=="item #"..id or lower==tostring(id) or lower=="loading item..." then return end
+        return label
+    end
     local ok,name,link,quality=A.Client:Call("C_Item.GetItemInfo",id)
     local entry=self.catalogue and self.catalogue[id]
-    if not ok or type(name)~="string" or name=="" then name=entry and entry.name;link=entry and entry.link end
-    if not name then
+    local label=(ok and caption(name)) or (ok and caption(link))
+        or (entry and caption(entry.name)) or (entry and caption(entry.link)) or caption(fallback) or caption(knownName)
+    local chosen=ok and caption(link) and link or entry and caption(entry.link) and entry.link or caption(fallback) and fallback
+    if not label then
         self.setupItemPending=self.setupItemPending or {}
         if not self.setupItemPending[id] then
             self.setupItemPending[id]=true
             if C_Item and type(C_Item.RequestLoadItemDataByID)=="function" then pcall(C_Item.RequestLoadItemDataByID,id) end
         end
+        label="Loading item..."
     end
-    local text=link or fallback or name or ("Item "..id)
+    if type(chosen)=="string" and chosen:find("|Hitem:",1,true) and caption(chosen)==label then return chosen end
     local color=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
-    if color and color.hex and not text:find("|c",1,true) then text=color.hex..text.."|r" end
-    return text
+    return (color and color.hex or "|cffffffff").."|Hitem:"..id.."::::::::|h["..label.."]|h|r"
 end
 
 function S:UILabel(parent,text,x,y,width,heading)
     local t=parent:CreateFontString(nil,"OVERLAY",heading and "GameFontNormal" or "GameFontHighlightSmall")
     t:SetPoint("TOPLEFT",x,y);t:SetWidth(width);t:SetJustifyH("LEFT");t:SetText(text)
     self:SetTextRole(t,heading and "heading" or "body")
+    if A.TrackAddonText then A:TrackAddonText(t) end
     return t
 end
 function S:UIButton(parent,text,x,y,width,fn,primary)
     local b=self:CreateUIFrame("Button",nil,parent,"UIPanelButtonTemplate");b:SetPoint("TOPLEFT",x,y);b:SetSize(width,26);b:SetText(text)
-    if primary then b:SetBackdropBorderColor(.75,.57,.18,1);b:SetBackdropColor(.19,.16,.09,1) end
+    if primary then if A.StyleActionButton then A:StyleActionButton(b,"primary") else b:SetBackdropBorderColor(.75,.57,.18,1);b:SetBackdropColor(.19,.16,.09,1) end end
     b:SetScript("OnClick",function() local ok,why=fn();if why then S:Print(why) end;return ok end)
     return b
 end
@@ -94,9 +114,16 @@ function S:RefreshManagerNavigation()
         for i,b in ipairs(frame.srTabs) do
             local shown=host or i==2;b:SetShown(shown)
             if shown then
-                b:ClearAllPoints();b:SetPoint("TOPLEFT",20+visible*155,-42);visible=visible+1
+                local width=math.max(90,(frame:GetWidth()-270)/4)
+                local x=20+visible*(width+10)
+                if host and i>2 then x=x+100 end
+                b:ClearAllPoints();b:SetPoint("TOPLEFT",x,-42);b:SetWidth(width);visible=visible+1
             end
         end
+        frame.srLoot:ClearAllPoints();frame.srLoot:SetWidth(90)
+        if host then frame.srLoot:SetPoint("TOPLEFT",40+2*math.max(90,(frame:GetWidth()-270)/4),-42)
+        else frame.srLoot:SetPoint("TOPRIGHT",-120,-42) end
+        frame.srTimer:ClearAllPoints();frame.srTimer:SetPoint("TOPRIGHT",-20,-42);frame.srTimer:SetWidth(90)
         frame.srLoot:SetEnabled(self.session~=nil and canViewLoot)
         frame.srTimer:SetEnabled(self.session~=nil)
         if not host and frame.srPage~="Reservations" then frame:Hide() end
@@ -125,13 +152,28 @@ function S:InstallManagerNavigation(f,key)
                 other:Hide()
             end
         end
-        S:RefreshManagerNavigation()
+        local saved=A:WindowLayoutStore()[f.nrtWindowName]
+        if A.WindowPolicy and A:WindowPolicy(f) then
+            local width,height=A:PreferredWindowSize(f,saved)
+            local common=A:WindowLayoutStore().softResManagerSize
+            if type(common)=="table" and type(common.width)=="number" and type(common.height)=="number" and common.width==common.width and common.height==common.height and common.width>0 and common.height>0 and common.width<10000 and common.height<10000 then width,height=common.width,common.height end
+            A:ResizeReadableWindow(f,width,height);A:InstallWindowResizeGrip(f,f.nrtWindowName)
+        end
+        if S.LayoutManagerWindow then S:LayoutManagerWindow(f) end;S:RefreshManagerNavigation()
     end)
     f:HookScript("OnHide",function() A:CloseSettingsDropdown() end)
 end
 
 function S:UIPlaceholder(edit,text)
     local hint=self:UILabel(edit,text,8,-6,edit:GetWidth()-16);hint:SetTextColor(.50,.53,.58)
-    local function update() hint:SetShown(edit:GetText()=="") end
-    edit:HookScript("OnTextChanged",update);update();return hint
+    hint:SetHeight(18);hint:SetMaxLines(1);hint:SetWordWrap(false);edit.nrtPlaceholder=hint
+    local function update() hint:SetShown(edit:GetText()=="" and edit:HasFocus()~=true) end
+    edit:HookScript("OnTextChanged",update)
+    edit:HookScript("OnEditFocusGained",update);edit:HookScript("OnEditFocusLost",update)
+    update();return hint
+end
+
+function S:ShowItemDetails(owner,id)
+    if not id or not GameTooltip then return end
+    GameTooltip:SetOwner(owner,"ANCHOR_RIGHT");GameTooltip:SetHyperlink("item:"..id);GameTooltip:Show()
 end

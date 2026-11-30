@@ -20,7 +20,7 @@ function S:AtlasItemLibrary()
     end
     local data=storage and storage[module]
     if type(data)~="table" then return end
-    local library={sources={},instances={},ids={}}
+    local library={sources={},instances={},ids={},instanceIDs={}}
     local seen={}
     for _,instance in pairs(data) do
         if type(instance)=="table" and type(instance.items)=="table" then
@@ -38,6 +38,8 @@ function S:AtlasItemLibrary()
                                         local key=name..":"..bossName..":"..id
                                         if not seen[key] then
                                             seen[key]=true;added=true
+                                            library.instanceIDs[name]=library.instanceIDs[name] or {}
+                                            library.instanceIDs[name][id]=true
                                             library.sources[id]=library.sources[id] or {}
                                             table.insert(library.sources[id],{instance=name,boss=bossName})
                                         end
@@ -64,7 +66,16 @@ function S:AtlasItemLibrary()
         return rows
     end
     function library:GetSources(id) return self.sources[id] or {} end
-    function library:Search() return self.ids end
+    function library:Search(options)
+        if not options or not options.selectedInstances then return self.ids end
+        local ids,seenIDs={},{}
+        for instance in pairs(options.selectedInstances) do
+            for id in pairs(self.instanceIDs[instance] or {}) do
+                if not seenIDs[id] then seenIDs[id]=true;ids[#ids+1]=id end
+            end
+        end
+        table.sort(ids);return ids
+    end
     function library:GetName(id)
         local ok,name=A.Client:Call("C_Item.GetItemInfo",id)
         return ok and name or nil

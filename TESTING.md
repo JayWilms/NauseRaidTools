@@ -1,56 +1,42 @@
-# Alpha.80 testing checklist
+# Alpha.124 testing checklist
 
-## Verified automatically
+## Automated verification
 
-- All 28 suites passed against the current source.
-- Final ZIP verified: 74 files, two matching addon folders/TOCs and protocol 19.
-- Extracted ZIP passed initialization, solo/group council test commands and all SoftRes suites.
-- SoftRes integration includes a 20-player overview, offline/missing filters, native item-loading refresh, dropdown selection, reserve caps, draft retention, staged award controls and separate item copies.
+- All 46 suites passed against the extracted alpha.124 installer.
+- The ZIP contains one NauseRaidTools folder, 93 files, complete manifest entries and protocol 19.
+- Simulations cover LC/SR sessions and recovery, host catalogue transfer, assignments, buff reminders, invitations, history, rendering and paced transport. They do not establish native-client performance or compatibility.
 
-## Confirmed by tester on alpha.77
+## Reported in-game checks
 
-- Content selection and reservation submission.
-- Valid rolls appear with SR priority and the expected winner.
-- Winner confirmation records an award and consumes one reservation.
+During alpha.121-alpha.123 testing, the tester confirmed:
 
-## Alpha.80 visual review
+- Solo Loot Council and SoftRes flows work as intended.
+- Auto Invite works, including automatic raid conversion at five party members when enabled.
+- Saved settings and unsaved keyword drafts behave correctly when Settings is closed and reopened; tab navigation offers Save, Discard or Keep Editing.
+- Assigned buff reminders appear, support clickable buff targets, hide in combat and recheck afterwards.
+- Solo SoftRes Overview checks passed following the event-driven refresh change.
 
-- [ ] Review Overview, Reservations, Rolls and Awards at normal UI scale.
-- [ ] Check long player/item/content names, six slots, tooltips and scrollbar reach.
-- [ ] Check All / Missing / Submitted / Offline totals and filters.
-- [ ] Switch tabs with unsaved picks; confirm the draft remains and is not submitted automatically.
-- [ ] Check the primary action during rolling, ties, a closed result and after an award.
-- [ ] Check correction controls remain available when expanded and delivery remains separate from awarding.
+Alpha.124 adds capitalization of Overview status labels. Treat these reports as focused checks, not completion of every live raid scenario.
 
-## Live multiplayer checks still required
+## Next shared SoftRes checks (party or raid)
 
-- [ ] Two players reserve the same item. Confirm both rolls and the correct SR winner.
-- [ ] Check stacked reserves, tied-player rerolls, MS/OS priority and invalid extra rolls.
-- [ ] Trade a real eligible item. Check exact-copy offering and native delivery evidence.
-- [ ] Collect two copies of the same item and verify separate awards and deliveries.
-- [ ] Reload/reconnect during open and locked reservations and pending delivery.
-- [ ] Resume the original SoftRes host's saved run; verify an interrupted roll is cancelled.
-- [ ] Test council backup recovery separately; it cannot run during SoftRes.
-- [ ] Verify installed AtlasLoot Forever source coverage for intended raid content.
+- [ ] All participants install alpha.124. End other tests, then the group leader starts SoftRes Test in Settings > Advanced.
+- [ ] A member submits and changes reservations. Overview updates without closing it or choosing Sync.
+- [ ] Lock/unlock reservations; button labels and session status remain current.
+- [ ] A member leaves and rejoins; roster rows, missing counts and retained reservations remain correct.
+- [ ] A member disconnects/reconnects; Offline filtering and status update automatically.
+- [ ] Switch away from Overview while changes occur, then reopen it; the list is current.
+- [ ] Award an SR item; its consumed slot still counts as used and is not falsely listed as missing.
 
-Historical detailed council tests remain in [docs/TESTING-alpha70.md](docs/TESTING-alpha70.md). They refer to the old Sanguine name and `/slt`; current commands use `/nrt`.
+## Live loot and recovery checks still required
 
-## Alpha.80 version check
+- [ ] Normal raid LC: responses, votes, awards, correction and plain-name award-reason announcements.
+- [ ] Normal raid SoftRes: stacked reserves, ties, rerolls, MS/OS priority and invalid/repeated rolls.
+- [ ] Real eligible trades: exact item-copy offering, cancellation/failure, delayed bags and confirmed native delivery evidence.
+- [ ] Duplicate item copies retain independent awards and deliveries.
+- [ ] Reload/reconnect during active reservations, rolling, voting and pending delivery.
+- [ ] Resume/recover the correct session; verify role changes and council backup takeover.
+- [ ] Full-raid scrolling, long names, font sizes, window movement and catalogue-loading responsiveness.
+- [ ] While Auto Invite is disabled or idle, verify no invitations occur; with pending requests, verify pacing, permissions, guild filter and conversion confirmation. Leave auto-convert off for dungeon parties.
 
-- [ ] Open Settings > Advanced > Version Check as an ordinary raider and while solo.
-- [ ] Outside a group, check that only the current character's installed addon versions appear.
-- [ ] In a party or raid, compare NRT and SoftRes versions across current group members.
-- [ ] Check mismatched versions, SoftRes disabled, offline peers and no reply.
-- [ ] Verify guild members are not queried and raid management permissions stay unchanged.
-
-Automated version tests cover these scopes, request throttling, stale and outsider replies, and separation from session authority. Everyone must update to alpha.79 to answer the new independent version query.
-
-## Alpha.80 test modes
-
-- [ ] Open Settings > Advanced > Test Modes and start/end each test using its button.
-- [ ] Solo SoftRes: review 20 simulated players, reserve items, lock, queue duplicates separately, roll with MS/OS buttons, confirm awards and simulate delivery.
-- [ ] Check SOLO TEST labels on overview, browser, results, awards, Loot and Timer.
-- [ ] Exit and restart; confirm test results do not appear in real saved history.
-- [ ] Confirm joining a group ends the solo SR test and the test buttons cannot replace live sessions.
-
-Automated solo SoftRes checks cover 42 scenarios, including native side-effect isolation, saved-data preservation, command aliases, restart/group-join cleanup and both test buttons.
+Current shortcuts are listed in [README.md](README.md). Historical checklists remain under docs; their old names and commands may differ.

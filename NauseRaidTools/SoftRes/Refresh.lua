@@ -37,6 +37,13 @@ end
 local function signature(s,keys)
     local v={};for _,key in ipairs(keys) do v[key]=s and s[key] end;return A.Encode(v)
 end
+local function consumedSignature(s)
+    local counts={}
+    for _,award in ipairs(s and s.history or {}) do
+        if award.consumed then counts[award.winner]=(counts[award.winner] or 0)+1 end
+    end
+    return A.Encode(counts)
+end
 function S:Render()
     local s=self.session;local previous=self.paintSignatures or {};self.paintSignatures=previous
     local identity=s and s.id or "none"
@@ -45,7 +52,7 @@ function S:Render()
     end
     local roster=A.Encode(A.roster or {})
     paint("browser",identity..signature(s,{"locked","limit","reserves","selectedInstances"})..tostring(self.catalogueRevision),function() if self.browser then self:RenderBrowser() end end)
-    paint("setup",identity..tostring(self.rosterFilter)..":"..tostring(self.catalogueRevision)..signature(s,{"locked","limit","reserves","selectedInstances"})..roster..tostring(self:IsHost())..tostring(s and s.round~=nil),function() self:RenderSessionSetup() end)
+    paint("setup",identity..tostring(self.rosterFilter)..":"..tostring(self.catalogueRevision)..signature(s,{"locked","limit","reserves","selectedInstances","raidName","owner"})..roster..consumedSignature(s)..tostring(self:IsHost())..tostring(s and s.round~=nil),function() self:RenderSessionSetup() end)
     paint("import",identity..tostring(s and s.revision)..tostring(self:IsHost()),function() if self.importUI and self.importUI:IsShown() then self:RenderImport() end end)
     local r=s and s.round
     local round=identity..tostring(r and r.epoch)..":"..tostring(r and #r.attempts)..":"..tostring(r and r.closed)..":"..tostring(r and r.best)

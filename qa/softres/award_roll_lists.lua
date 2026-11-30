@@ -32,7 +32,7 @@ assert(s:ShowAwardQueue(oldest.id))
 check(s.awardFilter=="delivered" and f.rows[1].award==oldest.id,"opening an exact delivered award selected the wrong view")
 assert(s:SelectAwardFilter("pending"));f.rows[1]:GetScript("OnClick")()
 f.correctionToggle:GetScript("OnClick")()
-check(f:GetHeight()==750 and f.target:IsShown(),"correction controls did not expand into available space")
+check(f:GetHeight()==650 and f.target:IsShown() and f.scroll:GetHeight()==160,"correction controls did not fit inside the window")
 f.reason:SetText("Old reason");f.rows[2]:GetScript("OnClick")()
 check(f:GetHeight()==650 and not f.target:IsShown() and f.reason:GetText()=="","switching awards retained correction state")
 -- A delivery completed inside OnClick must not leave its pooled button pressed.
@@ -64,7 +64,7 @@ assert(s:StartTest());assert(confirm(s));assert(s:Command("lock"));assert(s:Queu
 for i=1,20 do a.roster[string.format("Extra%02d-Test",i)]=true end
 for name in pairs(a.roster) do for i=1,20 do s:AcceptRoll(s.session,name,i,1,100,a.roster) end end
 s:RenderLeaderRolls();local rolls=s.leaderRollUI
-check(#s.session.round.attempts==800 and #rolls.rows==11,"roll list did not retain the full log with a bounded row pool")
+check(#s.session.round.attempts==800 and #rolls.rows==30,"roll list did not retain the full log with a bounded row pool")
 rolls.scroll:SetVerticalScroll(100000);rolls.scroll:GetScript("OnVerticalScroll")(rolls.scroll,100000)
 check(s.rollScrollOffset==rolls.content:GetHeight()-rolls.scroll:GetHeight(),"roll scrolling did not clamp to the end")
 check(rolls.rows[1][5]:GetText():find("Invalid",1,true),"invalid attempts at the end of the log were unreachable")

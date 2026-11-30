@@ -5,18 +5,23 @@ e.IsInGroup=function() return false end;e.IsInRaid=function() return false end
 e.GetBuildInfo=function() return "1.60.1","70959","",16001 end
 a:BuildUI();a:OpenSimpleAssignmentsBoard(true);local f=a.ui.assignments
 local function board() return a:SimpleAssignmentBoard() end
-for _,row in ipairs(board().rows) do check(row.encounter=="raid","test seed contains an implicit boss override") end
+for _,row in ipairs(board().rows) do check(row.encounter=="raid" or row.encounter=="e2" and row.kind=="tranq" or row.encounter=="e9" and row.kind=="sheep","unexpected boss-only practice job") end
 local jobs={
  {cell={kind="tank",marker=8},initial="TestTank01-Practice",override="TestTank02-Practice",updated="TestTank03-Practice"},
  {cell={kind="healer",marker=8,seat=1},initial="TestHealer01-Practice",override="TestHealer03-Practice",updated="TestHealer04-Practice"},
  {cell={kind="healer",marker=8,seat=2},initial="TestHealer02-Practice"},
  {cell={kind="interrupt",marker=8},initial="TestRogue01-Practice",override="TestRogue02-Practice",updated="TestWarlock01-Practice"},
  {cell={kind="banish",marker=7},initial="TestWarlock01-Practice",override="TestWarlock02-Practice"},
- {cell={kind="sheep",marker=5},initial="TestMage01-Practice",override="TestMage02-Practice"},
- {cell={kind="tranq",marker=8},initial="TestHunter01-Practice",override="TestHunter02-Practice"},
+ {cell={kind="sheep",marker=1},initial="TestMage01-Practice",override="TestMage02-Practice"},
+ {cell={kind="tranq",marker=1},initial="TestHunter01-Practice",override="TestHunter02-Practice"},
  {cell={kind="dispel",slot=1},initial="TestHealer01-Practice",override="TestHealer05-Practice",updated="TestHealer06-Practice"},
  {cell={kind="decurse",slot=1},initial="TestMage01-Practice",override="TestDruid01-Practice",updated="TestMage02-Practice"},
 }
+for _,job in ipairs(jobs) do
+    if job.cell.kind=="dispel" or job.cell.kind=="decurse" or job.cell.kind=="sheep" or job.cell.kind=="tranq" then
+        check(a:SetSimpleAssignmentCell(job.cell,"player",job.initial),"could not set up a raid-wide cleanup default for the inheritance check")
+    end
+end
 local function row(job,scope)
  local c=job.cell;return a:MarkerBoardRow(board(),scope,c.kind,c.marker,c.seat,c.buff,nil,c.slot)
 end

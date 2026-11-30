@@ -14,6 +14,26 @@ function UIParent:GetEffectiveScale() return self.scale end
 ''')
 lua.execute((root/'NauseRaidTools/WindowLayouts.lua').read_text(encoding='utf-8'), 'NauseRaidTools', lua.globals().A)
 lua.execute('''
+-- Exercise the real hot-path accessor before the movement-only stubs.
+local initialisations=0
+function A:InitStorage() initialisations=initialisations+1;NauseRaidToolsDB={} end
+A.me='First-Realm'
+local originalStore=A.WindowLayoutStore
+local originalLocked=A.WindowLocked
+local realStore=A:WindowLayoutStore();realStore.positionsLocked=true
+local probe={nrtWindowName='test'}
+for i=1,1000 do assert(originalLocked(A,probe)==true) end
+assert(initialisations==1,'drag lock checks repeatedly initialise settings/history')
+realStore.windowLocks={test=false}
+assert(originalLocked(A,probe)==false,'per-window unlocked override ignored')
+realStore.windowLocks.test=true;realStore.positionsLocked=false
+assert(originalLocked(A,probe)==true,'per-window lock ignored')
+A.me='Other-Realm';assert(originalLocked(A,probe)==false,'character lock leaked')
+A.me='First-Realm';assert(originalLocked(A,probe)==true,'character lock lost')
+NauseRaidToolsDB.windowLayouts[A.me]={positionsLocked=false}
+assert(originalLocked(A,probe)==false and initialisations==1,'accessor cached stale layout/reset')
+NauseRaidToolsDB.windowLayouts='corrupt'
+assert(type(originalStore(A))=='table' and initialisations==1,'layout table repair reran global validation')
 local store={}
 function A:WindowLayoutStore() return store end
 function A:WindowLocked(f) return f.locked==true end

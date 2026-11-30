@@ -143,7 +143,7 @@ local showImport=S.ShowImport
 function S:ShowImport(...)
     local ok,why=showImport(self,...);local f=self.importUI
     if ok and self.test and f and not f.testExample then
-        f.testExample=self:UIDropdownButton(f,"Load test example",470,-215,210,function()
+        f.testExample=self:UIDropdownButton(f,"Load Test Example",430,-266,270,function()
             S:SelectMenu(f.testExample,{{"Valid reservations","valid"},{"Unknown player","unknown"},{"Outside selected content","outside"}},function(value)
                 local _,message=S:LoadTestImportExample(value);if message then S:Print(message) end
             end);return true
@@ -154,8 +154,9 @@ function S:ShowImport(...)
 end
 local overview=S.RenderSessionSetup
 function S:RenderSessionSetup(...)
-    overview(self,...)
-    if self.test and self.testScenario and self:IsHost() and self.sessionSetup then
+    local rendered=overview(self,...)
+    if rendered and self.test and self.testScenario and self:IsHost() and self.sessionSetup then
         self.sessionSetup.status:SetText(self.sessionSetup.status:GetText().." · "..definition(self.testScenario)[2])
     end
+    return rendered
 end

@@ -5,12 +5,31 @@ local function call(db,key,...)
     if not db or type(db[key])~="function" then return end
     local ok,v=pcall(db[key],db,...);if ok then return v end
 end
+-- Personal bookmarks stay outside raid/session data and shared snapshots.
+function S:BrowserFavourites()
+    local db=NauseRaidToolsDB;local byCharacter=type(db)=="table" and db.displayPreferences
+    local prefs=type(byCharacter)=="table" and byCharacter[A.me or "local"]
+    return type(prefs)=="table" and type(prefs.softResFavourites)=="table" and prefs.softResFavourites or {}
+end
+function S:ToggleBrowserFavourite(id)
+    if not self.Integer(id,1,2147483647) then return false end
+    local prefs=A:DisplayPreferences()
+    if type(prefs.softResFavourites)~="table" then prefs.softResFavourites={} end
+    prefs.softResFavourites[id]=prefs.softResFavourites[id]~=true and true or nil
+    self:RenderBrowser();return true
+end
+function S:BrowserFavouriteCount()
+    local saved=self:BrowserFavourites();local count=0
+    for _,entry in ipairs(self:BrowserResults(nil,nil,"")) do if saved[entry.id]==true then count=count+1 end end
+    return count
+end
 function S:StartCatalogue()
-    self.atlasLibrary=nil
     local db=A:ItemLibrary()
     if not db then self.catalogueError="Loot catalogue unavailable. Enable AtlasLoot Forever with Dungeons and Raids, or ItemDB, then Refresh.";return false end
-    local rows=call(db,"Search",{max=1000000})
+    local selected=self.session and self.session.selectedInstances or self.pendingInstances
+    local rows=call(db,"Search",{max=1000000,selectedInstances=selected})
     if type(rows)~="table" then self.catalogueError="The loot catalogue does not expose searchable items.";return false end
+    self.catalogueSelectedInstances=selected and A.Copy(selected) or nil
     self.catalogue={};self.catalogueJobs=rows;self.cataloguePosition=1;self.catalogueDB=db;self.catalogueError=nil
     return true
 end
@@ -104,15 +123,15 @@ function S:BrowserReserveCounts()
 end
 function S:SelectBrowserView(mode,instance,boss)
     local f=self.browser
-    if mode~="search" then f.search:SetText("");self.searchDue=nil end
+    f.search:SetText("");self.searchDue=nil
     self.browserMode=mode;self.browserInstance=instance;self.browserBoss=boss;self.browserSidebarDefaulted=true
     self.browserItemOffset=0;self.browserPage=1;self:RenderBrowser();return true
 end
 function S:BrowserViewRows(counts)
-    local mode=self.browserMode or "all";local f=self.browser;local rows,seen={},{}
-    for _,entry in ipairs(self:BrowserResults(self.browserInstance,self.browserBoss,f.search:GetText())) do
+    local mode=self.browserMode or "all";local f=self.browser;local rows,seen={},{};local favourites=self:BrowserFavourites()
+    for _,entry in ipairs(self:BrowserResults(self.browserInstance,self.browserBoss,"")) do
         local count=counts[entry.id];local mine=count and count.players[A.me] or 0
-        if mode~="mine" and mode~="reserved" or (mode=="mine" and mine>0) or (mode=="reserved" and count and count.total>0) then rows[#rows+1]=entry;seen[entry.id]=true end
+        if (mode~="mine" and mode~="reserved" and mode~="favourites") or (mode=="mine" and mine>0) or (mode=="reserved" and count and count.total>0) or (mode=="favourites" and favourites[entry.id]==true) then rows[#rows+1]=entry;seen[entry.id]=true end
     end
     if mode=="mine" or mode=="reserved" then
         for id,count in pairs(counts) do
@@ -120,6 +139,18 @@ function S:BrowserViewRows(counts)
                 rows[#rows+1]={id=id,name="Item "..id,link=self:ReservationItemText(id),sources=call(A:ItemLibrary(),"GetSources",id) or {}}
             end
         end
+    end
+    local query=(f.search:GetText() or ""):match("^%s*(.-)%s*$"):lower()
+    if query~="" then
+        local filtered={}
+        for _,entry in ipairs(rows) do
+            local name=(entry.search or entry.name or ""):lower()
+            local fallback=name==("item "..entry.id)
+            local caption=fallback and self:ReservationItemText(entry.id) or ""
+            local plain=caption:match("|h%[(.-)%]|h") or caption
+            if name:find(query,1,true) or tostring(entry.id)==query or (fallback and plain:lower():find(query,1,true)) then filtered[#filtered+1]=entry end
+        end
+        rows=filtered
     end
     table.sort(rows,function(x,y) if x.name==y.name then return x.id<y.id end;return x.name<y.name end)
     return rows
@@ -133,8 +164,8 @@ end
 function S:RenderBrowserNavigation(counts)
     local f=self.browser;local mine=#(self.browserDraft or {});local total=0
     for _,row in pairs(counts) do total=total+row.total end
-    local entries={{kind="view",mode="mine",text="My reserves ("..mine..")"},{kind="view",mode="reserved",text="All reserves ("..total..")"},
-        {kind="view",mode="search",text="Search results"},{kind="view",mode="all",text="All loot"}}
+    local entries={{kind="view",mode="mine",text="My Reservations ("..mine..")"},{kind="view",mode="favourites",text="My Favourites ("..self:BrowserFavouriteCount()..")"},{kind="view",mode="reserved",text="All Reservations ("..total..")"},
+        {kind="view",mode="all",text="All loot"}}
     for _,instance in ipairs(self:BrowserOptions()) do
         entries[#entries+1]={kind="instance",mode="all",instance=instance,text=instance}
         if self.browserInstance==instance then
@@ -158,7 +189,7 @@ function S:RenderBrowserNavigation(counts)
             local selected=(self.browserMode or "all")==entry.mode and self.browserInstance==entry.instance and self.browserBoss==entry.boss
             b:SetBackdropColor(selected and .19 or .08,selected and .16 or .09,selected and .09 or .11,1)
             b:SetBackdropBorderColor(selected and .75 or .20,selected and .57 or .22,selected and .18 or .26,1)
-            b:SetEnabled(entry.mode~="search" or f.search:GetText()~="")
+            b:SetEnabled(true)
         end
     end
     f.navigationContent:SetHeight(math.max(1,#entries*27))
@@ -182,32 +213,58 @@ function S:ShowBrowser()
         f.status=label(20,-146,810);f.status:SetHeight(22);f.status:SetMaxLines(1)
         f.search=S:CreateUIFrame("EditBox",nil,f,"InputBoxTemplate");f.search:SetSize(190,26);f.search:SetPoint("TOPLEFT",20,-179);f.search:SetAutoFocus(false)
         f.search:SetScript("OnEscapePressed",function(e) e:ClearFocus() end)
-        f.search:SetScript("OnTextChanged",function() S.browserPage=1;S:RenderBrowser() end)
+        f.search:SetScript("OnTextChanged",function() S.browserPage=1;S.browserItemOffset=0;S.searchDue=A.Client:Uptime()+.15 end)
         self:UIPlaceholder(f.search,"Search items or ID")
         f.navigationScroll=self:CreateUIFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate");f.navigationScroll:SetPoint("TOPLEFT",20,-216);f.navigationScroll:SetSize(168,257)
         f.navigationContent=self:CreateUIFrame("Frame",nil,f.navigationScroll);f.navigationContent:SetSize(168,1);f.navigationScroll:SetScrollChild(f.navigationContent);f.navigationRows={}
         f.listTitle=label(230,-178,330);self:SetTextRole(f.listTitle,"heading")
-        button("Refresh items",676,-174,130,function() return S:StartCatalogue() end)
-        local countHeader=label(569,-178,58);countHeader:SetText("Reserves");self:SetTextRole(countHeader,"muted")
+        f.refreshItems=button("Refresh Items",676,-174,130,function() return S:StartCatalogue() end)
+        local countHeader=label(569,-178,58);f.countHeader=countHeader;countHeader:SetText("Reserves");self:SetTextRole(countHeader,"muted")
         f.itemsScroll=self:CreateUIFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate");f.itemsScroll:SetPoint("TOPLEFT",230,-202);f.itemsScroll:SetSize(578,272)
         f.itemsContent=self:CreateUIFrame("Frame",nil,f.itemsScroll);f.itemsContent:SetSize(578,1);f.itemsScroll:SetScrollChild(f.itemsContent)
         f.itemsScroll:HookScript("OnVerticalScroll",function(_,offset)
             if not S.browserRendering then S.browserItemOffset=offset;S:RenderBrowser() end
         end)
         f.rows={}
-        for i=1,9 do
+        for i=1,20 do
             local row=S:CreateUIFrame("Frame",nil,f.itemsContent);f.rows[i]=row;row:SetSize(578,40);row:EnableMouse(true)
             row.shade=row:CreateTexture(nil,"BACKGROUND");row.shade:SetAllPoints()
             row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetPoint("TOPLEFT",0,-3);row.icon:SetSize(34,34)
+            row.info=S:CreateUIFrame("Button",nil,row);row.info:SetPoint("TOPLEFT",0,-3);row.info:SetSize(336,34)
+            row.info:SetScript("OnEnter",function(b)
+                if row.entry then
+                    S:ShowItemDetails(b,row.entry.id)
+                    if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
+                    if ShoppingTooltip2 then ShoppingTooltip2:Hide() end
+                end
+            end)
+            row.info:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+            row.info:SetScript("OnHide",function() if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(row.info) then GameTooltip:Hide() end end)
             row.name=S:UILabel(row,"",42,-3,294);row.name:SetFontObject("GameFontHighlight");row.name:SetHeight(17);row.name:SetWordWrap(false);row.name:SetMaxLines(1)
             row.source=S:UILabel(row,"",42,-23,294);self:SetTextRole(row.source,"muted");row.source:SetHeight(14);row.source:SetWordWrap(false);row.source:SetMaxLines(1)
+            row.favourite=S:UIButton(row,"",308,-7,26,function()
+                if GameTooltip then GameTooltip:Hide() end
+                if type(row.entry)=="table" then return S:ToggleBrowserFavourite(row.entry.id) end
+                return false
+            end)
+            row.favourite.icon=row.favourite:CreateTexture(nil,"ARTWORK");row.favourite.icon:SetSize(18,18);row.favourite.icon:SetPoint("CENTER")
+            row.favourite.icon:SetTexture("Interface/TargetingFrame/UI-RaidTargetingIcon_1")
+            row.favourite:SetScript("OnEnter",function(b)
+                if GameTooltip and type(row.entry)=="table" then
+                    GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
+                    GameTooltip:AddLine(S:BrowserFavourites()[row.entry.id]==true and "Remove from My Favourites" or "Add to My Favourites",1,.82,.3)
+                    GameTooltip:AddLine("Saved for this character. This does not use a reservation slot.",.8,.8,.8,true);GameTooltip:Show()
+                end
+            end)
+            row.favourite:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+            row.favourite:SetScript("OnHide",function(b) if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end end)
             row.count=S:UILabel(row,"",343,-12,38);row.count:SetJustifyH("CENTER")
             row.add=S:UIButton(row,"Reserve",386,-7,100,function() if row.entry then local ok,why=S:EditBrowserPick(row.entry.id);S:RenderBrowser();return ok,why end end)
             row.remove=S:UIButton(row,"Remove",494,-7,82,function()
                 if row.entry then for n=#(S.browserDraft or {}),1,-1 do if S.browserDraft[n]==row.entry.id then local ok,why=S:EditBrowserPick(nil,n);S:RenderBrowser();return ok,why end end end
                 return false,"This item is not in your selections."
             end)
-            for _,surface in ipairs({row,row.add,row.remove}) do
+            for _,surface in ipairs({row,row.add,row.remove,row.info,row.favourite}) do
                 surface:EnableMouseWheel(true);surface:SetScript("OnMouseWheel",function(_,delta) local fn=f.itemsScroll:GetScript("OnMouseWheel");if fn then fn(f.itemsScroll,delta) end end)
             end
         end
@@ -220,7 +277,7 @@ function S:ShowBrowser()
         button("Reset draft",250,-600,160,function() S:ResetBrowserDraft();return true end)
         f.help=label(430,-600,400);f.help:SetHeight(36);self:SetTextRole(f.help,"muted")
         f:SetScript("OnUpdate",function(_,dt)
-            S:CatalogueStep();S.browserTick=(S.browserTick or 0)+dt
+            S.browserTick=(S.browserTick or 0)+dt
             if S.browserTick>=1 then S.browserTick=0;local rev=S.session and S.session.revision or -1;if S.browserRevision~=rev then S.browserRevision=rev;S:RenderBrowser() end end
         end)
     end
@@ -236,6 +293,7 @@ end
 function S:RenderBrowser()
     local f=self.browser;if not f then return end
     self.browserRendering=true
+    if self.LayoutManagerWindow then self:LayoutManagerWindow(f) end
     local session=self.session
     local instances={};for name in pairs(session and session.selectedInstances or {}) do instances[#instances+1]=name end;table.sort(instances)
     f.scope:SetText(session and ("Content: "..(#instances>0 and table.concat(instances,", ") or session.raidName or "All loot")) or "Content: waiting for host")
@@ -250,14 +308,14 @@ function S:RenderBrowser()
     f.remaining:SetText(not session and "No active SoftRes session" or (session.locked and "Reservations are locked" or (used>limit and ("Remove "..(used-limit).." selections to fit this session") or (remaining>0 and ("You can reserve "..remaining.." more item"..(remaining==1 and "" or "s")) or "All reservation slots used"))))
     self:SetTextRole(f.remaining,session and session.locked and "attention" or "heading")
     local changed=not equal(self.browserDraft or {},session and session.reserves[A.me] or {})
-    local submission=changed and "Unsaved selections" or (session and session.reserves[A.me] and "Selections saved" or "Not submitted")
+    local submission=self.pendingRequest and "Submitting" or changed and "Changes Not Submitted" or (session and session.reserves[A.me] and "Submitted" or "Not Submitted")
     f.status:SetText(self.sessionDiscoveryStatus or self.catalogueError or self.hostCatalogueWaiting or (self.catalogueJobs and "Loading items…" or (not session and "Choose a session to submit reserves." or (self:ColoredText(session.locked and "Locked" or "Open",session.locked and "attention" or "ready").." · "..self:ColoredText(submission,changed and "attention" or (session.reserves[A.me] and "ready" or "muted")).." · Counts include your current selections"))))
     self:SetTextRole(f.status,self.catalogueError and "attention" or "body")
     if session and equal(self.browserDraft or {},session.reserves[A.me] or {}) then self.browserOriginal=A.Copy(self.browserDraft or {}) end
     local counts=self:BrowserReserveCounts();self:RenderBrowserNavigation(counts)
     local rows=self:BrowserViewRows(counts)
     local mode=self.browserMode or "all"
-    f.listTitle:SetText(mode=="mine" and "My reserves" or mode=="reserved" and "All reserves" or mode=="search" and "Search results" or self.browserBoss or self.browserInstance or "All loot")
+    f.listTitle:SetText(mode=="mine" and "My Reservations" or mode=="reserved" and "All Reservations" or mode=="favourites" and "My Favourites" or self.browserBoss or self.browserInstance or "All loot")
     local key=tostring(session and session.id)..":"..mode..":"..tostring(self.browserInstance)..":"..tostring(self.browserBoss)..":"..f.search:GetText()
     if self.browserListKey~=key then self.browserListKey=key;self.browserItemOffset=0 end
     local height=math.max(1,#rows*42);f.itemsContent:SetHeight(height)
@@ -266,9 +324,13 @@ function S:RenderBrowser()
     local first=math.floor(offset/42)+1
     for i,b in ipairs(f.rows) do
         local row=rows[first+i-1]
+        if type(b.entry)=="table" and (not row or b.entry.id~=row.id) and GameTooltip and GameTooltip.IsOwned and (GameTooltip:IsOwned(b.info) or GameTooltip:IsOwned(b.favourite)) then GameTooltip:Hide() end
         b.entry=row;b:SetShown(row~=nil);b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(first+i-2)*42)
         if row then
             local count=counts[row.id];local mine=count and count.players[A.me] or 0
+            local favourite=self:BrowserFavourites()[row.id]==true
+            b.favourite.icon:SetDesaturated(not favourite);b.favourite.icon:SetAlpha(favourite and 1 or .55)
+            b.favourite:SetBackdropBorderColor(favourite and .75 or .26,favourite and .57 or .28,favourite and .18 or .31,1)
             b.name:SetText(self:ReservationItemText(row.id,row.link or row.name));b.source:SetText(self:BrowserItemDetails(row))
             b.count:SetText(count and tostring(count.total) or "-");self:SetTextRole(b.count,mine>0 and "heading" or "body")
             if mine>0 then b.shade:SetColorTexture(.32,.26,.10,.45) else b.shade:SetColorTexture(1,1,1,(first+i)%2==0 and .045 or .015) end
@@ -277,14 +339,15 @@ function S:RenderBrowser()
         end
     end
     f.empty:SetShown(#rows==0)
-    f.empty:SetText(self.sessionDiscoveryStatus or self.hostCatalogueWaiting or (self.catalogueJobs and "Loading the item catalogue…" or (self.catalogueError and "The item catalogue is unavailable. Check the message above." or mode=="mine" and "No items selected yet. Choose a dungeon or boss to browse its loot." or mode=="reserved" and "No reservations yet. Submitted picks and your current selections appear here." or "No items match this view. Choose another boss or change your search.")))
-    f.page:SetText(#rows.." items · Scroll to browse · Reserve adds to your selections")
+    f.empty:SetText(self.sessionDiscoveryStatus or self.hostCatalogueWaiting or (self.catalogueJobs and "Loading the item catalogue…" or (self.catalogueError and "The item catalogue is unavailable. Check the message above." or f.search:GetText():find("%S") and "No items match your search in this view. Clear the search to show the full list." or mode=="favourites" and "No favourites for this run. Click the star beside an item to save it for future runs." or mode=="mine" and "No items selected yet. Choose a dungeon or boss to browse its loot." or mode=="reserved" and "No reservations yet. Submitted picks and your current selections appear here." or "No items match this view. Choose another boss or change your search.")))
+    f.page:SetText(#rows.." items | Mouse over an item for details | Reserve adds to your selections")
     f.help:SetText(not session and "Join a SoftRes session to submit reservations." or (session.locked and "Selections cannot be changed while locked." or "Reserve adds one. Remove takes one away. Submit saves changes."))
-    f.picks:SetText("Your selections: "..used.."/"..limit..(changed and " · Not yet submitted" or ""))
-    f.submit:SetText(self.pendingRequest and "Submitting…" or "Submit reservations");f.submit:SetEnabled(editable and used<=limit and not self.pendingRequest)
+    f.picks:SetText("Your Reservations: "..used.."/"..limit.." | "..(not session and "No Session" or session.locked and "Locked" or submission))
+    if A.SetControlReason then A:SetControlReason(f.submit,not session and "Wait for the host's SoftRes session." or session.locked and "The host has locked reservations." or self.pendingRequest and "Waiting for the host to confirm your submission." or "Remove excess selections before submitting.") end
+    f.submit:SetText(self.pendingRequest and "Submitting..." or "Submit Reservations");f.submit:SetEnabled(editable and used<=limit and not self.pendingRequest)
     for i,b in ipairs(f.slots) do
         local id=(self.browserDraft or {})[i]
-        b:SetText(id and ("- "..self:ReservationItemText(id)) or self:ColoredText("Slot "..i.." · Empty","muted"));b:SetShown(session~=nil and i<=limit);b:SetEnabled(id~=nil and editable)
+        b:SetText(id and ("Remove: "..self:ReservationItemText(id)) or self:ColoredText("Slot "..i.." · Empty","muted"));b:SetShown(session~=nil and i<=limit);b:SetEnabled(id~=nil and editable)
     end
     self.browserRendering=nil
 end

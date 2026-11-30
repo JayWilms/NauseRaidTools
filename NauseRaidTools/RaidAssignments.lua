@@ -1,8 +1,8 @@
 local _,A=...
 -- Versioned separately from loot traffic: older clients must not flatten boss plans.
-local KIND="raidAssignments7"
-A.assignmentSections={{"tank","Tanks"},{"healer","Healers"},{"interrupt","Interrupts"},{"dispel","Dispels"},{"cooldown","Cooldowns"},{"custom","Custom Jobs"},{"banish","Banishes"},{"sheep","Sheeps"},{"buff","Buffing"},{"tranq","Tranqs"},{"decurse","Decurse"},{"debuff","Debuffs"}}
-local roles={main="Main Tank",off="Off-Tank",tank="Tank Healer",group="Group Healer",raid="Raid Healer",interrupt="Interrupt",dispel="Dispel",cooldown="Cooldown",custom="Custom Job",banish="Banish",sheep="Sheep",buff="Buff",tranq="Tranq",decurse="Decurse",debuff="Debuff"}
+local KIND="raidAssignments10"
+A.assignmentSections={{"tank","Tanks"},{"healer","Healers"},{"interrupt","Interrupts"},{"dispel","Dispels"},{"cooldown","Cooldowns"},{"custom","Custom Jobs"},{"banish","Banishes"},{"sheep","Sheeps"},{"buff","Buffing"},{"tranq","Tranqs"},{"decurse","Decurse"},{"purge","Enemy Purge"},{"debuff","Debuffs"}}
+local roles={main="Main Tank",off="Off-Tank",tank="Tank Healer",group="Group Healer",raid="Raid Healer",interrupt="Interrupt",dispel="Dispel",cooldown="Cooldown",custom="Custom Job",banish="Banish",sheep="Sheep",buff="Buff",tranq="Tranq",decurse="Decurse",purge="Enemy Purge",debuff="Debuff"}
 A.assignmentRoles=roles
 local function clean(s,n,empty)
     return type(s)=="string" and #s<=n and (empty or #s>0) and not s:find("[|%c]")
@@ -55,21 +55,39 @@ function A:AssignmentCoverageChoices()
     local choices={{"Whole Raid","raid"},{"Groups 1–2","1-2"},{"Groups 3–4","3-4"},{"Groups 5–6","5-6"},{"Groups 7–8","7-8"},{"Groups 1–4","1-4"},{"Groups 5–8","5-8"}}
     for group=1,8 do choices[#choices+1]={"Group "..group,tostring(group)} end;return choices
 end
+A.assignmentTranqSize=4
+function A:TranqPosition(row)
+    return (row.slot-row.marker)/8+1
+end
 function A:AssignmentSlotKey(row)
-    return row.kind..":"..row.role..":"..(row.job or ""):lower()..":"..tostring(row.slot or 1)..":"..tostring(row.marker or 0)..":"..(row.buff or "")
+    local class=row.kind=="buff" and self:AssignmentBuffClass(row.target)
+    if class then return "buff:"..row.buff..":"..class end
+    if row.kind=="tranq" and row.slot>8 then return "tranq:"..row.marker..":"..row.slot end
+    if row.kind=="interrupt" and (row.kickOrder or row.rotation or 1)>1 then return "kick:"..row.marker..":"..(row.kickOrder or row.rotation) end
+    return row.kind..":"..row.role..":"..(row.job or ""):lower()..":"..tostring(row.slot or 1)..":"..tostring(row.marker or 0)..":"..(row.buff or "")..((row.rotation or 1)>1 and (":rotation:"..row.rotation) or "")
 end
 function A:NormaliseAssignmentRow(row)
     if type(row)~="table" then return end
     return {id=row.id,kind=row.kind,role=row.role,player=row.player or "",target=row.target or "",note=row.note or "",
-        encounter=row.encounter or "raid",slot=row.slot or 1,backup=row.backup or "",job=row.job or "",link=row.link or 0,marker=row.marker or 0,buff=row.buff or "",targetPlayer=row.targetPlayer or "",debuff=row.debuff or ""}
+        encounter=row.encounter or "raid",slot=row.slot or 1,backup=row.backup or "",job=row.job or "",link=row.link or 0,marker=row.marker or 0,buff=row.buff or "",targetPlayer=row.targetPlayer or "",debuff=row.debuff or "",
+        kickOrder=row.kickOrder,kickManual=row.kickManual,kickOriginalTarget=row.kickOriginalTarget,removed=row.removed==true,rotation=row.rotation or (row.kind=="interrupt" and type(row.marker)=="number" and row.marker>0 and 1 or nil)}
 end
 function A:ValidAssignmentRow(row)
     if type(row)~="table" then return false end
+    if row.removed~=nil and type(row.removed)~="boolean" then return false end
     local r=self:NormaliseAssignmentRow(row)
+    if row.rotation~=nil and (r.kind~="interrupt" or r.marker==0 or not integer(row.rotation,40)) then return false end
+    local suppressible=(r.kind=="healer" and r.role=="group" and r.marker==0 and r.job=="Group healer") or (r.kind=="interrupt" and r.role=="interrupt" and r.marker~=0)
+    if r.removed and (not suppressible or r.encounter=="raid" or r.player~="" or r.backup~="") then return false end
     if not clean(r.player,100,true) or not clean(r.backup,100,true) or not clean(r.target,80,true) or not clean(r.note,120,true)
         or not clean(r.job,60,true) or not clean(r.encounter,20) or not integer(r.slot,99)
         or (r.marker~=0 and not integer(r.marker,8)) or not clean(r.buff,30,true) or not clean(r.targetPlayer,100,true) or not clean(r.debuff,30,true)
         or (r.link~=0 and not integer(r.link,1000000)) or (r.backup~="" and r.backup==r.player) then return false end
+    if r.kickOrder~=nil then
+        if r.kind~="interrupt" or r.marker==0 or r.encounter=="raid" or not integer(r.kickOrder,8) then return false end
+        if r.kickManual~=nil and r.kickManual~=true then return false end
+        if r.kickOriginalTarget~=nil and (not clean(r.kickOriginalTarget,80,true)) then return false end
+    elseif r.kickManual~=nil or r.kickOriginalTarget~=nil then return false end
     if r.targetPlayer~="" and (not r.targetPlayer:find("%S") or (r.kind~="dispel" and r.kind~="decurse") or r.marker~=0 or r.link~=0 or r.slot>4) then return false end
     if r.kind=="debuff" then
         return r.role=="debuff" and self.assignmentDebuffDefinitions and self.assignmentDebuffDefinitions[r.debuff]~=nil
@@ -77,18 +95,25 @@ function A:ValidAssignmentRow(row)
     end
     if r.debuff~="" then return false end
     if r.kind=="buff" then
-        return r.role=="buff" and self.assignmentBuffDefinitions and self.assignmentBuffDefinitions[r.buff]~=nil
-            and r.marker==0 and r.link==0 and self:ValidAssignmentCoverage(r.target)
+        local definition=self.assignmentBuffDefinitions and self.assignmentBuffDefinitions[r.buff]
+        if not definition or r.role~="buff" or r.marker~=0 or r.link~=0 then return false end
+        local class,slot=self:AssignmentBuffClass(r.target)
+        if class then return definition.provider=="PALADIN" and r.encounter=="raid" and r.slot==slot+1 end
+        return self:ValidAssignmentCoverage(r.target)
     end
     if r.buff~="" then return false end
-    if r.kind=="tranq" then return r.role=="tranq" and r.marker~=0 and r.slot==r.marker and r.link==0 end
+    if r.kind=="tranq" then
+        return r.role=="tranq" and r.marker~=0 and r.link==0
+            and integer(self:TranqPosition(r),r.encounter=="raid" and 1 or self.assignmentTranqSize)
+    end
+    if r.kind=="purge" then return r.role=="purge" and r.marker==0 and r.slot==1 and r.link==0 and r.target=="Enemy target" end
     if r.kind=="decurse" or (r.kind=="dispel" and r.job=="Magic dispel" and r.marker==0) then
         return r.role==r.kind and r.marker==0 and r.slot<=4 and r.link==0 and self:ValidAssignmentCoverage(r.target)
     end
     if r.kind=="tank" then return r.role=="main" or r.role=="off" end
     if r.kind=="healer" then
         if r.role~="tank" and r.role~="group" and r.role~="raid" then return false end
-        if r.role=="group" then return r.link==0 and r.target:match("^[1-8]$")~=nil end
+        if r.role=="group" then return r.link==0 and self:ValidAssignmentCoverage(r.target) end
         return r.role~="tank" or r.link~=0 or clean(r.target,80)
     end
     return (r.kind=="interrupt" or r.kind=="dispel" or r.kind=="cooldown" or r.kind=="custom" or r.kind=="banish" or r.kind=="sheep")
@@ -121,10 +146,37 @@ function A:CleanAssignmentPlan(value)
         plan.nextEncounter=math.max(plan.nextEncounter,serial+1)
     end
     if not scopes[plan.activeEncounter] then return end
-    local ids,slots={},{}
+    plan.kickTargets=self:CleanKickTargets(value.kickTargets,scopes)
+    if not plan.kickTargets then return end
+    local ids,slots,blessings,rotations,rotationPlayers,tranqPlayers={},{},{},{},{},{}
     for _,row in ipairs(value.rows) do
         local r=self:NormaliseAssignmentRow(row)
         if not scopes[r.encounter] then return end
+        if r.kickOrder then
+            local rotationKey=r.encounter..":"..r.marker..":"..r.kickOrder
+            if rotations[rotationKey] then return end
+            rotations[rotationKey]=true
+            if r.player~="" then
+                local playerKey=r.encounter..":"..r.player:lower()
+                if rotationPlayers[playerKey] then return end
+                rotationPlayers[playerKey]=true
+            end
+        end
+        if r.kind=="tranq" and r.encounter~="raid" and r.player~="" then
+            local key=r.encounter..":"..r.marker..":"..r.player:lower()
+            if tranqPlayers[key] then return end
+            tranqPlayers[key]=true
+        end
+        local class=r.kind=="buff" and self:AssignmentBuffClass(r.target)
+        if class then
+            local assigned=blessings[class] or {};blessings[class]=assigned
+            for _,paladin in ipairs({r.player,r.backup}) do
+                if paladin~="" then
+                    if assigned[paladin] then return end
+                    assigned[paladin]=true
+                end
+            end
+        end
         local key=r.encounter..":"..self:AssignmentSlotKey(r)
         if legacy then
             while slots[key] and r.slot<99 do r.slot=r.slot+1;key=r.encounter..":"..self:AssignmentSlotKey(r) end
@@ -149,6 +201,15 @@ function A:CleanAssignmentPlan(value)
         local visible={};for _,r in ipairs(plan.rows) do if r.encounter=="raid" then visible[self:AssignmentSlotKey(r)]=true end end
         if scope~="raid" then for _,r in ipairs(plan.rows) do if r.encounter==scope then visible[self:AssignmentSlotKey(r)]=true end end end
         local count=0;for _ in pairs(visible) do count=count+1 end;if count>120 then return end
+        local players={}
+        for _,row in ipairs(self:EffectiveAssignments(scope,plan)) do
+            if row.kind=="interrupt" and row.marker~=0 and row.player~="" then
+                players[row.marker]=players[row.marker] or {}
+                local rotation=row.rotation or 1;local prior=players[row.marker][row.player]
+                if prior and prior~=rotation then return end
+                players[row.marker][row.player]=rotation
+            end
+        end
     end
     if integer(value.nextRow,1000000) then plan.nextRow=math.max(plan.nextRow,value.nextRow) end
     if integer(value.nextEncounter,1000000) then plan.nextEncounter=math.max(plan.nextEncounter,value.nextEncounter) end
@@ -156,7 +217,7 @@ function A:CleanAssignmentPlan(value)
 end
 function A:AssignmentPlan(board)
     local b=board or self:AssignmentBoard();if not b then return end
-    return {schema=2,test=b.test==true,raidName=b.raidName,encounters=self.Copy(b.encounters),activeEncounter=b.activeEncounter,rows=self.Copy(b.rows),nextRow=b.nextRow,nextEncounter=b.nextEncounter}
+    return {schema=2,test=b.test==true,raidName=b.raidName,encounters=self.Copy(b.encounters),activeEncounter=b.activeEncounter,rows=self.Copy(b.rows),kickTargets=self.Copy(b.kickTargets or {}),nextRow=b.nextRow,nextEncounter=b.nextEncounter}
 end
 function A:StoreAssignmentPlan(b)
     if b.test then return end
@@ -203,21 +264,31 @@ function A:CommitAssignmentPlan(plan,edit)
     if b.test and not cleanPlan.test then self.assignmentTestRestore=nil end
     for key,value in pairs(cleanPlan) do b[key]=value end
     local before=b.revision;b.revision=before+1;self:StoreAssignmentPlan(b)
+    self:QueueBuffReminderRefresh()
     if edit then
         self:SendAssignments("delta",{epoch=b.epoch,baseRevision=before,revision=b.revision,op=edit.op,row=edit.row,id=edit.id})
     else self:PublishAssignments() end
+    self:RefreshPrePullCheck()
     if self.RenderAssignments then self:RenderAssignments() end;return true
 end
 -- A pure reducer is shared by the host and receivers; only the host authorises edits.
 function A:EditedAssignmentPlan(b,op,row,id)
     local plan=self:AssignmentPlan(b);local index
     for i,v in ipairs(plan.rows) do if v.id==id then index=i end end
-    if op=="boardCell" then
+    if op=="boardAdd" or op=="boardRemove" then
+        if not self:EditRepeatAssignmentRows(plan,op,row) then return false end
+    elseif op=="boardCell" then
         if not self:EditMarkerBoardCell(plan,row) then return false end
     elseif op=="remove" then
-        if not index then return false end;table.remove(plan.rows,index)
+        if not index or plan.rows[index].kickOrder then return false end
+        local removed=table.remove(plan.rows,index)
+        if removed.encounter~="raid" then
+            local fallback
+            for _,candidate in ipairs(plan.rows) do if candidate.encounter=="raid" and self:AssignmentSlotKey(candidate)==self:AssignmentSlotKey(removed) then fallback=candidate;break end end
+            if fallback then for _,candidate in ipairs(plan.rows) do if candidate.link==removed.id then candidate.link=fallback.id end end end
+        end
     elseif op=="add" or op=="update" then
-        if not self:ValidAssignmentRow(row) or (op=="update" and not index) then return false end
+        if not self:ValidAssignmentRow(row) or (op=="update" and (not index or plan.rows[index].kickOrder)) then return false end
         local value=self:NormaliseAssignmentRow(row)
         if op=="add" then
             if #plan.rows>=480 or plan.nextRow>1000000 then return false end
@@ -225,7 +296,7 @@ function A:EditedAssignmentPlan(b,op,row,id)
         else value.id=id;plan.rows[index]=value end
     elseif op=="newRaid" then
         if type(row)~="table" or not clean(trim(row.name),60) then return false end
-        plan.raidName=trim(row.name);plan.encounters={};plan.rows={};plan.activeEncounter="raid"
+        plan.raidName=trim(row.name);plan.encounters={};plan.rows={};plan.kickTargets={};plan.activeEncounter="raid"
     elseif op=="raidName" then
         if type(row)~="table" or not clean(trim(row.name),60) then return false end;plan.raidName=trim(row.name)
     elseif op=="encounterAdd" then
@@ -239,7 +310,7 @@ function A:EditedAssignmentPlan(b,op,row,id)
         if op=="encounterRename" then
             if type(row)~="table" or not clean(trim(row.name),60) then return false end;plan.encounters[found].name=trim(row.name)
         else
-            table.remove(plan.encounters,found)
+            table.remove(plan.encounters,found);plan.kickTargets[id]=nil
             for i=#plan.rows,1,-1 do if plan.rows[i].encounter==id then table.remove(plan.rows,i) end end
             if plan.activeEncounter==id then plan.activeEncounter="raid" end
         end
@@ -250,8 +321,9 @@ function A:EditedAssignmentPlan(b,op,row,id)
         if not found then return false end
         local key="e"..plan.nextEncounter;plan.nextEncounter=plan.nextEncounter+1
         local copies,map,slotCopies={},{},{}
+        if plan.kickTargets[id] then plan.kickTargets[key]=self.Copy(plan.kickTargets[id]) end
         for _,v in ipairs(self:EffectiveAssignments(id,b)) do
-            if v.kind~="debuff" then
+            if v.kind~="debuff" and not (v.kind=="buff" and self:AssignmentBuffClass(v.target)) then
                 local c=self.Copy(v);c.id=plan.nextRow;plan.nextRow=plan.nextRow+1;c.encounter=key;map[v.id]=c.id;slotCopies[self:AssignmentSlotKey(v)]=c.id;copies[#copies+1]=c
             end
         end
@@ -269,7 +341,7 @@ function A:ApplyAssignmentEdit(op,row,id)
     end
     local plan=self:EditedAssignmentPlan(b,op,row,id);if not plan then return false end
     local value
-    if op=="boardCell" then value={kind=row.kind,marker=row.marker,seat=row.seat,slot=row.slot,buff=row.buff,debuff=row.debuff,field=row.field,value=row.value,encounter=row.encounter}
+    if op=="boardCell" or op=="boardAdd" or op=="boardRemove" then value={kind=row.kind,role=row.role,marker=row.marker,rotation=row.rotation,seat=row.seat,slot=row.slot,buff=row.buff,debuff=row.debuff,field=row.field,value=row.value,encounter=row.encounter}
     elseif op=="add" or op=="update" then value=self:NormaliseAssignmentRow(row)
     elseif type(row)=="table" then value={name=row.name} end
     return self:CommitAssignmentPlan(plan,{op=op,row=value,id=id})
@@ -290,18 +362,22 @@ function A:EffectiveAssignments(scope,b)
     scope=scope or b.activeEncounter;local slots={};local rows={}
     for _,row in ipairs(b.rows) do if row.encounter=="raid" then slots[self:AssignmentSlotKey(row)]=row end end
     if scope~="raid" then for _,row in ipairs(b.rows) do if row.encounter==scope then slots[self:AssignmentSlotKey(row)]=row end end end
-    for _,row in pairs(slots) do rows[#rows+1]=row end
+    for _,row in pairs(slots) do if not row.removed then rows[#rows+1]=row end end
     local order={};for i,v in ipairs(self.assignmentSections) do order[v[1]]=i end
     table.sort(rows,function(a,c)
         if order[a.kind]~=order[c.kind] then return order[a.kind]<order[c.kind] end
         local an,cn=a.job~="" and a.job or roles[a.role],c.job~="" and c.job or roles[c.role]
         if an~=cn then return an<cn end
-        if a.slot~=c.slot then return a.slot<c.slot end;return a.id<c.id
+        if a.slot~=c.slot then return a.slot<c.slot end
+        if a.kind=="interrupt" and c.kind=="interrupt" and a.marker==c.marker and (a.rotation or 1)~=(c.rotation or 1) then return (a.rotation or 1)<(c.rotation or 1) end
+        return a.id<c.id
     end)
     return rows
 end
 function A:AssignmentTarget(row,scope,b,effective)
     b=b or self:AssignmentBoard()
+    if row.kickOrder then return self:KickTargetLabel(row.marker,row.target) end
+    if row.kind=="debuff" then return "" end
     if (row.kind=="dispel" or row.kind=="decurse") and row.marker==0 and row.targetPlayer and row.targetPlayer~="" then
         return self:FullDisplayName(row.targetPlayer)
     end
@@ -314,21 +390,40 @@ function A:AssignmentTarget(row,scope,b,effective)
         end
         return (linked.job~="" and linked.job or roles[linked.role]).." #"..linked.slot..": "..(linked.player~="" and self:FullDisplayName(linked.player) or "Unfilled")
     end
-    if row.kind=="buff" or ((row.kind=="dispel" or row.kind=="decurse") and row.marker==0 and self:ValidAssignmentCoverage(row.target)) then
+    if row.kind=="buff" then return self:AssignmentBuffTargetLabel(row) end
+    if (row.kind=="dispel" or row.kind=="decurse") and row.marker==0 and self:ValidAssignmentCoverage(row.target) then
         return self:AssignmentCoverageLabel(row.target)
     end
-    if row.role=="group" then return "Group "..row.target end
+    if row.role=="group" then return self:AssignmentCoverageLabel(row.target) end
     if row.role=="tank" then return self:FullDisplayName(row.target) end
     return row.target
 end
+function A:AssignmentKickPosition(row,scope,board,effective)
+    if row.kickOrder then return row.kickOrder end
+    local rotation=row.rotation or 1
+    if rotation<=2 or not board then return rotation end
+    local positions={[1]=true,[2]=true}
+    for _,candidate in ipairs(effective or self:EffectiveAssignments(scope or row.encounter,board)) do
+        if candidate.kind=="interrupt" and candidate.marker==row.marker and (candidate.rotation or 1)<=rotation then positions[candidate.rotation or 1]=true end
+    end
+    local count=0;for _ in pairs(positions) do count=count+1 end;return count
+end
+function A:AssignmentOrdinal(position)
+    local last=position%10;local suffix="th"
+    if position%100<11 or position%100>13 then suffix=last==1 and "st" or (last==2 and "nd" or (last==3 and "rd" or "th")) end
+    return position..suffix
+end
 -- Display known built-in labels consistently without rewriting saved job/slot keys.
-function A:AssignmentJobLabel(row)
+function A:AssignmentJobLabel(row,scope,board,effective)
+    if row.kickOrder then return self:KickPosition(row) end
+    if row.kind=="tranq" then return string.format("Tranq %d",self:TranqPosition(row)) end
+    if row.kind=="interrupt" and row.marker~=0 then return "Interrupt "..self:AssignmentOrdinal(self:AssignmentKickPosition(row,scope,board,effective)) end
     local labels={["Tank healer"]="Tank Healer",["Main tank"]="Main Tank",["Off-tank"]="Off-Tank",["Group healer"]="Group Healer",["Raid healer"]="Raid Healer",["Magic dispel"]="Magic Dispel"}
     return row.job~="" and (labels[row.job] or row.job) or roles[row.role]
 end
 function A:AssignmentText(row,scope,b,effective)
     local target=self:AssignmentTarget(row,scope,b,effective)
-    return (row.player~="" and self:FullDisplayName(row.player) or "UNFILLED").." - "..self:AssignmentJobLabel(row)..(row.kind~="buff" and row.kind~="debuff" and (" #"..row.slot) or "")
+    return (row.player~="" and self:FullDisplayName(row.player) or "UNFILLED").." - "..self:AssignmentJobLabel(row,scope,b,effective)..(row.kind~="buff" and row.kind~="debuff" and row.kind~="tranq" and not row.kickOrder and not (row.kind=="interrupt" and row.marker~=0) and (" #"..row.slot) or "")
         ..(target~="" and (": "..target) or "")..(row.backup~="" and ("; backup "..self:FullDisplayName(row.backup)) or "")..(row.note~="" and (" ("..row.note..")") or "")
 end
 local packet=A.Packet
@@ -350,7 +445,9 @@ function A:Packet(sender,p,channel)
         if not plan then self:RefreshAssignments(true);return end
         plan.owner=sender;plan.epoch=b.epoch;plan.revision=d.revision;self.assignmentBoard=plan
         self.assignmentSeen=self.assignmentSeen or {};self.assignmentSeen[sender]={epoch=plan.epoch,revision=plan.revision}
+        if not b or b.epoch~=plan.epoch or b.revision~=plan.revision then self:QueueBuffReminderRefresh() end
         if plan.test and self.AdoptSharedAssignmentTest then self:AdoptSharedAssignmentTest() end
+        self:RefreshPrePullCheck()
         if self.RenderAssignments then self:RenderAssignments() end
     elseif p.op=="state" and sender==self.assignmentOwner and type(d)=="table" and d.owner==sender and d.schema==2
         and integer(d.epoch,1000000000000) and type(d.revision)=="number" and d.revision>=0 and d.revision<1e9 and d.revision%1==0 then
@@ -360,7 +457,9 @@ function A:Packet(sender,p,channel)
         if b and (d.epoch<b.epoch or (d.epoch==b.epoch and d.revision<b.revision)) then return end
         self.assignmentSeen[sender]={epoch=d.epoch,revision=d.revision};plan.owner=sender;plan.epoch=d.epoch;plan.revision=d.revision
         self.assignmentBoard=plan
+        if not b or b.epoch~=plan.epoch or b.revision~=plan.revision then self:QueueBuffReminderRefresh() end
         if plan.test and self.AdoptSharedAssignmentTest then self:AdoptSharedAssignmentTest() end
+        self:RefreshPrePullCheck()
         if self.RenderAssignments then self:RenderAssignments() end
     elseif p.op=="edit" and b and b.owner==self.me and self:CanEditAssignments(sender) and type(d)=="table" then
         if d.epoch~=b.epoch or d.revision~=b.revision or not self:ApplyAssignmentEdit(d.op,d.row,d.id) then
@@ -368,20 +467,111 @@ function A:Packet(sender,p,channel)
         end
     end
 end
-function A:AnnounceAssignments(scope)
-    if (self:AssignmentBoard() or {}).test then return false end
-    if self.demo or not self.Client:InGroup() or not self:CanEditAssignments() then return false end
-    local b=self:AssignmentBoard();if not b then return false end
-    scope=scope or b.activeEncounter
-    local channel=self.Client:InRaid() and "RAID" or "PARTY"
-    local effective=self:EffectiveAssignments(scope,b)
-    for _,row in ipairs(effective) do
-        local line="[Nause] "..self:AssignmentEncounterName(scope,b).." | "..self:AssignmentText(row,scope,b,effective)
-        while #line>240 do local n=240;while n>0 and line:byte(n+1)>=128 and line:byte(n+1)<192 do n=n-1 end
-            self.Client:Call("C_ChatInfo.SendChatMessage",line:sub(1,n),channel);line=line:sub(n+1) end
-        self.Client:Call("C_ChatInfo.SendChatMessage",line,channel)
+-- Prepare exactly the messages shown by the announcement preview.
+function A:AssignmentAnnouncementLines(board,scope,panel,mode)
+    if not board then return {} end
+    scope=scope or board.activeEncounter or "raid"
+    if mode=="reminder" then return {"[Nause] Assignments updated. Open /nrt and choose My Assignments to view your duties."} end
+    if mode=="changes" and scope=="raid" then return {} end
+    local effective=self:EffectiveAssignments(scope,board)
+    local defaults={};local raid=self:EffectiveAssignments("raid",board)
+    for _,row in ipairs(raid) do defaults[self:AssignmentSlotKey(row)]=row end
+    local function changed(row)
+        local base=defaults[self:AssignmentSlotKey(row)]
+        if not base then return true end
+        for _,field in ipairs({"player","backup","target","targetPlayer","note","role","job","marker","buff","debuff","rotation","slot","link"}) do
+            if row[field]~=base[field] then return true end
+        end
+        return self:AssignmentTarget(row,scope,board,effective)~=self:AssignmentTarget(base,"raid",board,raid)
     end
-    return true
+    local function included(row)
+        if row.player=="" or row.removed then return false end
+        if scope~="raid" and (row.kind=="buff" or row.kind=="debuff") then return false end
+        if mode=="changes" then return changed(row) end
+        if panel=="buffs" then return row.kind=="buff" end
+        if panel=="debuffs" then return row.kind=="debuff" end
+        if panel=="groups" then return row.kind=="healer" and row.role=="group" end
+        if panel=="tanks" then return row.kind=="tank" or (row.kind=="healer" and row.role~="group") end
+        if panel=="kicks" then return row.kind=="interrupt" end
+        if panel=="cc" then return row.kind=="banish" or row.kind=="sheep" or row.kind=="tranq" end
+        if panel=="cleanup" then return row.kind=="dispel" or row.kind=="decurse" or row.kind=="purge" end
+        return true
+    end
+    local groups,order={},{}
+    local function add(key,label,value,rotation)
+        if not groups[key] then groups[key]={label=label,values={}};order[#order+1]=key end
+        local values=groups[key].values;values[#values+1]={text=value,rotation=rotation or #values+1}
+    end
+    for _,row in ipairs(effective) do if included(row) then
+        local who=self:FullDisplayName(row.player)
+        if row.backup~="" then who=who.." (backup "..self:FullDisplayName(row.backup)..")" end
+        if row.note~="" then who=who.." ("..row.note..")" end
+        local marker
+        for _,entry in ipairs(self.assignmentMarkers or {}) do if entry[1]==row.marker then marker=entry[2] end end
+        local target=self:AssignmentTarget(row,scope,board,effective)
+        if row.kind=="buff" then
+            local key="buff:"..row.player..":"..row.backup..":"..row.note
+            if not groups[key] then groups[key]={label=who,values={},buffs={},buffOrder={}};order[#order+1]=key end
+            local group=groups[key]
+            if not group.buffs[row.buff] then group.buffs[row.buff]={};group.buffOrder[#group.buffOrder+1]=row.buff end
+            local targets=group.buffs[row.buff]
+            local found=false;for _,value in ipairs(targets) do if value==target then found=true end end
+            if target~="" and not found then targets[#targets+1]=target end
+        elseif row.kind=="interrupt" and marker then
+            -- Always label the ordinal, including when only a later kick changed.
+            add("kick:"..row.marker,marker.." kicks",self:AssignmentOrdinal(self:AssignmentKickPosition(row,scope,board,effective)).." "..who,row.kickOrder or row.rotation or 1)
+        elseif marker and (row.kind=="tank" or (row.kind=="healer" and row.role=="tank")) then
+            local duty=row.kind=="tank" and "Tank" or "Healer"
+            add("tank:"..row.marker,marker.." tank / healers",duty..": "..who)
+        else
+            local label=self:AssignmentJobLabel(row,scope,board,effective)
+            add(row.kind..":"..label..":"..target,(marker and marker.." " or "")..label..(target~="" and " - "..target or ""),who)
+        end
+    end end
+    local sectionNames={buffs="Buffs",debuffs="Debuffs",tanks="Tanks & Healers",groups="Group Healing",
+        kicks="Kicks",cc="CC & Tranqs",cleanup="Dispels & Decurse"}
+    local context=scope=="raid" and (sectionNames[panel] or "Raid") or self:AssignmentEncounterName(scope,board)
+    local lines={};local prefix="[Nause] "..context.." | "
+    local limit=240-#prefix
+    local pending=""
+    local function flush()
+        if pending~="" then lines[#lines+1]=prefix..pending;pending="" end
+    end
+    local function packet(body)
+        body=self:PlainAnnouncementText(body)
+        if #pending+#body+(pending~="" and 3 or 0)<=limit then
+            pending=pending..(pending~="" and " | " or "")..body;return
+        end
+        flush()
+        while #body>limit do
+            local size=limit
+            while size>0 and body:byte(size+1) and body:byte(size+1)>=128 and body:byte(size+1)<192 do size=size-1 end
+            if size<1 then return end
+            lines[#lines+1]=prefix..body:sub(1,size);body=body:sub(size+1)
+        end
+        pending=body
+    end
+    local buffNames={intellect="Arcane Intellect",fortitude="Fortitude",spirit="Spirit",mark="Mark of the Wild",
+        kings="Kings",might="Might",wisdom="Wisdom"}
+    for _,key in ipairs(order) do
+        local group=groups[key]
+        if group.buffs then
+            for index,buff in ipairs(group.buffOrder) do
+                local targets=group.buffs[buff]
+                local label=buffNames[buff] or (self.assignmentBuffDefinitions[buff] or {}).label or buff
+                group.values[#group.values+1]={text=label..(#targets>0 and (" ("..table.concat(targets,", ")..")") or ""),rotation=index}
+            end
+        end
+        table.sort(group.values,function(x,y) return x.rotation<y.rotation end)
+        local values={};for _,value in ipairs(group.values) do values[#values+1]=value.text end
+        packet(group.label..": "..table.concat(values,key:sub(1,5)=="kick:" and " -> " or "; "))
+    end
+    flush()
+    return lines
+end
+function A:AnnounceAssignments(scope)
+    if self.demo or not self.Client:InGroup() or not self:CanEditAssignments() then return false end
+    return self:OpenAssignmentAnnouncement(scope,"all",false,self.ui and self.ui.assignmentAdvanced)
 end
 function A:SaveAssignmentProfile(name)
     self:InitStorage();local p=NauseRaidToolsDB.profiles[name or ""];local b=self:AssignmentBoard()
@@ -440,8 +630,21 @@ function A:LoadProfile(name)
     if result~=false then self:LoadAssignmentProfile(name:match("^%s*(.-)%s*$")) end
     return result
 end
-local events=CreateFrame("Frame");events:RegisterEvent("GROUP_ROSTER_UPDATE");events:RegisterEvent("PLAYER_ENTERING_WORLD")
-events:SetScript("OnEvent",function() A.assignmentRefreshDue=A.Client:Uptime()+1 end)
+local events=CreateFrame("Frame");A.assignmentEvents=events
+for _,event in ipairs({"GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD","PARTY_LEADER_CHANGED",
+    "PLAYER_ROLES_ASSIGNED","UNIT_CONNECTION","UNIT_FLAGS","UNIT_NAME_UPDATE",
+    "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED"}) do events:RegisterEvent(event) end
+-- Coalesce real changes; idle windows do not need a periodic redraw.
+events:SetScript("OnEvent",function(_,event,unit)
+    if event=="UNIT_CONNECTION" or event=="UNIT_FLAGS" or event=="UNIT_NAME_UPDATE" then
+        if type(unit)~="string" or (unit~="player" and not unit:match("^party%d+$") and not unit:match("^raid%d+$")) then return end
+    end
+    local due=A.Client:Uptime()+.1
+    A.assignmentRefreshDue=math.min(A.assignmentRefreshDue or due,due)
+    if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" or event=="PARTY_LEADER_CHANGED" then
+        A.assignmentRefreshForce=true
+    end
+end)
 local elapsed=0
 events:SetScript("OnUpdate",function(_,dt)
     elapsed=elapsed+dt;if elapsed<1 then return end;elapsed=0
@@ -449,8 +652,10 @@ events:SetScript("OnUpdate",function(_,dt)
     if A.me and not A.demo and A.Client:InGroup() and A:AssignmentLeader()==A.me and now-(A.assignmentHeadAt or -100)>15 then
         A.assignmentHeadAt=now;local b=A:AssignmentBoard();A:SendAssignments("head",{epoch=b.epoch,revision=b.revision})
     end
-    if A.assignmentRefreshDue and now>=A.assignmentRefreshDue then A.assignmentRefreshDue=nil;A:RefreshAssignments(true)
-    elseif A.ui and A.ui.assignments and A.ui.assignments:IsShown() then A:RefreshAssignments(false) end
+    if A.assignmentRefreshDue and now>=A.assignmentRefreshDue then
+        local force=A.assignmentRefreshForce==true
+        A.assignmentRefreshDue=nil;A.assignmentRefreshForce=nil;A:RefreshAssignments(force)
+    end
 end)
 
 A.confirmationDialogs.NAUSERAIDTOOLS_ASSIGNMENT_PLAN={text="%s",button1="Confirm",button2="Cancel",timeout=60,OnAccept=function(dialog)

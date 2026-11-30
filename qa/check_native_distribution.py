@@ -14,6 +14,11 @@ for step=0,20 do
     A:TickLootConfiguration()
 end
 assert(#gives==5 and #A.state.items==5 and #A.state.trackedLoot==5)
+assert(#A.announcementMessages==5,'automatic awards were not announced once each')
+for i,message in ipairs(A.announcementMessages) do
+    assert(message:find(A.state.items[i].awardReason,1,true),'configured reason missing')
+    assert(not message:find('|',1,true),'automatic award announcement contained links')
+end
 assert(gives[1].quantity==3 and A.state.items[1].quantity==3)
 assert(gives[5].at-gives[1].at<1)
 for _,entry in ipairs(A.state.trackedLoot) do
@@ -23,6 +28,7 @@ for _,entry in ipairs(A.state.trackedLoot) do
     assert(A:TrackedForItem(A:ItemByID(entry.item))==entry)
 end
 for step=21,40 do now=step*.1;A:TickLootConfiguration() end
+assert(#A.announcementMessages==5,'repeated native confirmation reannounced an award')
 assert(#gives==5,'native delivery repeated while messages were unsent')
 assert(#outbox==0,'test sent addon packets before physical handovers')
 local receipt

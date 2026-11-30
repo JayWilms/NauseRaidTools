@@ -1,5 +1,8 @@
 local _,A=...
 local unpack=unpack or table.unpack
+local refreshDelay=0.2
+-- Range and visibility changes do not always produce an aura event.
+local visibilityRefresh=10
 local function yes(v) return v==true or v==1 end
 local mana={DRUID=true,HUNTER=true,MAGE=true,PALADIN=true,PRIEST=true,SHAMAN=true,WARLOCK=true}
 function A:BuffReminderSettings()
@@ -26,10 +29,13 @@ end
 function A:BuildBuffReminderReport(board,settings)
     local report={groups={},unknown=0,count=0};if not board or self.Client:Combat() or self.buffReminderInCombat then return report end
     settings=settings or self:BuffReminderSettings()
-    local definitions={};for _,def in ipairs(self.raidCheckDefinitions) do definitions[def.key]=def end
-    local me=self.me;local jobs={};local roster=self.roster or {}
+    local now=self.Client:Uptime()
+    local definitions=self.assignmentBuffDefinitions
+    local me=self.me;local jobs={};local roster=self.roster or {};local classAssignments={}
     for _,row in ipairs(board.rows) do
         if row.encounter=="raid" and row.kind=="buff" and definitions[row.buff] then
+            local class=self:AssignmentBuffClass(row.target)
+            if class and (row.player~="" or row.backup~="") then classAssignments[class]=true end
             local primary=row.player==me;local backup=false
             if not primary and row.backup==me then
                 local unit=roster[row.player]
@@ -40,7 +46,9 @@ function A:BuildBuffReminderReport(board,settings)
                     backup=(ok and (online==false or online==0)) or (deadOK and yes(dead))
                 end
             end
-            if (primary or backup) and self:AssignmentPlayerEligible(me,{kind="buff",buff=row.buff},false) then jobs[row.buff]={row=row,backup=backup} end
+            if (primary or backup) and self:AssignmentPlayerEligible(me,{kind="buff",buff=row.buff},false) then
+                jobs[#jobs+1]={row=row,backup=backup,class=class}
+            end
         end
     end
     if not next(jobs) then return report end
@@ -62,42 +70,66 @@ function A:BuildBuffReminderReport(board,settings)
     end end
     table.sort(units,function(a,b) return a.name<b.name end)
     for _,key in ipairs(self.assignmentBuffOrder) do
-        local job=jobs[key]
-        if job then
-            local definition=definitions[key];local group={key=key,label=definition.label,icon=definition.icon,backup=job.backup,targets={}}
+        for _,job in ipairs(jobs) do if job.row.buff==key then
+            local definition=definitions[key].effect
+            local label=definition.label
+            if job.class then label=label.." - "..self:AssignmentBuffTargetLabel(job.row) end
+            local group={key=key,label=label,icon=definition.icon,backup=job.backup,targets={}}
             for _,member in ipairs(units) do
-                local covered=self:BuffReminderCoverage(job.row.target,member.subgroup)
-                local applies=not definition.mana and not definition.physical or member.class~=nil
-                if definition.mana then applies=member.class and mana[member.class] end
-                if definition.physical then applies=member.class=="WARRIOR" or member.class=="ROGUE" or member.class=="HUNTER" end
+                local covered
+                if job.class then
+                    if member.class then covered=member.class==job.class end
+                elseif definition.provider~="PALADIN" then covered=true
+                elseif classAssignments[member.class] then covered=false
+                else covered=self:BuffReminderCoverage(job.row.target,member.subgroup) end
+                local applies=job.class~=nil or not definition.mana and not definition.physical
+                if not job.class and definition.mana then applies=member.class and mana[member.class] end
+                if not job.class and definition.physical then applies=member.class=="WARRIOR" or member.class=="ROGUE" or member.class=="HUNTER" end
                 if covered==nil or (covered and not member.class and (definition.mana or definition.physical)) then report.unknown=report.unknown+1
                 elseif covered and applies then
                     if not member.auras then member.auras={self:ReadRaidCheckAuras(member.unit)} end
                     local state,timing=self:RaidCheckEffect(definition,unpack(member.auras))
-                    local remaining=timing and timing.expires and timing.expires>0 and timing.expires-self.Client:Uptime() or nil
+                    local remaining=timing and timing.expires and timing.expires>0 and timing.expires-now or nil
+                    if state=="Present" and remaining and remaining>0 and settings.expiring then
+                        local deadline=remaining>60 and timing.expires-60 or timing.expires
+                        if not report.nextExpiry or deadline<report.nextExpiry then report.nextExpiry=deadline end
+                    end
                     if state=="Missing" or (state=="Present" and settings.expiring and remaining and remaining<=60) then
-                        group.targets[#group.targets+1]={name=member.name,unit=member.unit,class=member.class,state=state=="Missing" and "Missing" or "Expiring"};report.count=report.count+1
+                        group.targets[#group.targets+1]={name=member.name,unit=member.unit,class=member.class,backup=job.backup,state=state=="Missing" and "Missing" or "Expiring"};report.count=report.count+1
                     elseif state=="Unknown" then report.unknown=report.unknown+1 end
                 end
             end
             if #group.targets>0 then report.groups[#report.groups+1]=group end
-        end
+        end end
     end
     return report
 end
-function A:BuffRemindersAllowed()
-    if not self:BuffReminderSettings().enabled or self.Client:Combat() or self.buffReminderInCombat or not self.Client:InGroup() or self.demo or self.groupTest then return false end
+function A:BuffRemindersAllowed(settings)
+    if not (settings or self:BuffReminderSettings()).enabled or self.Client:Combat() or self.buffReminderInCombat or not self.Client:InGroup() or self.demo or self.groupTest then return false end
     local u=self.ui
     if u and ((u.assignments:IsShown() and u.assignments.practice) or (u.myAssignments:IsShown() and u.myAssignments.practice)) then return false end
     return true
 end
+function A:QueueBuffReminderRefresh()
+    if self.buffReminderEnabled==false or self.buffReminderInCombat then return end
+    local due=self.Client:Uptime()+refreshDelay
+    if not self.buffReminderDue or due<self.buffReminderDue then self.buffReminderDue=due end
+end
 function A:RefreshBuffReminders()
     local f=self.ui and self.ui.buffReminders
-    if not self:BuffRemindersAllowed() then if f then f:Hide() end;self:HideBuffReminderClicks();return end
-    local board=self:AssignmentBoard();local report=self:BuildBuffReminderReport(board);self.buffReminderReport=report
+    local settings=self:BuffReminderSettings()
+    self.buffReminderSettingsCache=settings
+    self.buffReminderEnabled=settings.enabled
+    self.buffReminderDue=nil
+    if settings.enabled and self.Client:InGroup() and not self.Client:Combat() and not self.buffReminderInCombat then
+        self.buffReminderDue=self.Client:Uptime()+visibilityRefresh
+    end
+    if not self:BuffRemindersAllowed(settings) then if f then f:Hide() end;self:HideBuffReminderClicks();return end
+    local board=self:AssignmentBoard();local report=self:BuildBuffReminderReport(board,settings);self.buffReminderReport=report
+    if report.nextExpiry then self.buffReminderDue=math.min(self.buffReminderDue,report.nextExpiry) end
     local parts={};for _,group in ipairs(report.groups) do
         parts[#parts+1]=group.key..(group.backup and ":backup" or ":primary")
-        for _,target in ipairs(group.targets) do parts[#parts+1]=target.name..":"..target.state end
+        for _,target in ipairs(group.targets) do parts[#parts+1]=target.name..":"..target.state..(target.backup and ":backup" or ":primary") end
     end
     report.key=table.concat(parts,"|")
     if report.count==0 then self.buffReminderDismissed=nil;if f then f:Hide() end;return end
@@ -117,7 +149,7 @@ function A:RefreshBuffReminders()
     end
     for _,group in ipairs(report.groups) do
         line(group.label..(group.backup and " (backup)" or ""),group.icon,true)
-        for _,target in ipairs(group.targets) do line(self:FullDisplayName(target.name)..(target.state=="Expiring" and " (<1m)" or ""),nil,false,target,group.key) end
+        for _,target in ipairs(group.targets) do line(self:FullDisplayName(target.name)..(target.backup and not group.backup and " (backup)" or "")..(target.state=="Expiring" and " (<1m)" or ""),nil,false,target,group.key) end
     end
     for i=index+1,#f.rows do f.rows[i].binding=nil;f.rows[i]:Hide() end
     f.title:SetWidth(f:GetWidth()-100)
@@ -138,21 +170,47 @@ function A:BuildBuffRemindersUI(u,window,text)
         f.rows[index]=row;return row
     end
     f.closeButton:SetScript("OnClick",function() A.buffReminderDismissed=A.buffReminderReport and A.buffReminderReport.key;f:Hide() end)
-    f.scroll:HookScript("OnVerticalScroll",function() A.buffReminderClickGeometry=nil;A:PositionBuffReminderClicks() end)
+    f.nrtBuffClickLayoutPending=false
+    local function layoutChanged() f.nrtBuffClickLayoutPending=true end
+    f.scroll:HookScript("OnVerticalScroll",function() A.buffReminderClickGeometry=nil;layoutChanged();A:PositionBuffReminderClicks() end)
+    f.scroll:HookScript("OnSizeChanged",layoutChanged)
+    f:HookScript("OnSizeChanged",layoutChanged)
+    f:HookScript("OnShow",layoutChanged)
     f:HookScript("OnHide",function() A:HideBuffReminderClicks() end)
-    f:HookScript("OnUpdate",function() if f:IsShown() then A:PositionBuffReminderClicks() end end)
+    -- Native geometry can settle on the next frame after layout. Check once for
+    -- that change, or while dragging; stationary reminders do no positioning work.
+    f:HookScript("OnUpdate",function()
+        if f:IsShown() and (f.nrtBuffClickLayoutPending or f.nrtMoving or f.nrtResizing) then
+            f.nrtBuffClickLayoutPending=false;A:PositionBuffReminderClicks()
+        end
+    end)
 end
 local events=CreateFrame("Frame");A.buffReminderEvents=events
-for _,event in ipairs({"ADDON_LOADED","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","UNIT_AURA","UNIT_FLAGS","UNIT_CONNECTION","GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD"}) do pcall(events.RegisterEvent,events,event) end
-local ready=false;local elapsed=0
+for _,event in ipairs({"ADDON_LOADED","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","UNIT_AURA","UNIT_FLAGS","UNIT_CONNECTION","GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do pcall(events.RegisterEvent,events,event) end
+local ready=false
 events:SetScript("OnEvent",function(_,event,name)
     if event=="ADDON_LOADED" then if name=="NauseRaidTools" then ready=true end;return end
     if not ready then return end
-    if event=="PLAYER_REGEN_DISABLED" then A.buffReminderInCombat=true;if A.ui and A.ui.buffReminders then A.ui.buffReminders:Hide() end;return end
-    if event=="PLAYER_REGEN_ENABLED" then A.buffReminderInCombat=false;A.buffReminderDismissed=nil;A:RefreshBuffReminders() end
-    elapsed=1
+    if event=="PLAYER_REGEN_DISABLED" then
+        A.buffReminderInCombat=true;A.buffReminderDue=nil
+        if A.ui and A.ui.buffReminders then A.ui.buffReminders:Hide() end
+        return
+    end
+    if event=="PLAYER_REGEN_ENABLED" then
+        A.buffReminderInCombat=false;A.buffReminderDismissed=nil;A:RefreshAssignmentBackups();A:RefreshBuffReminders();return
+    end
+    if event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
+        local f=A.ui and A.ui.buffReminders
+        if f then f.nrtBuffClickLayoutPending=true end
+    end
+    if (event=="UNIT_AURA" or event=="UNIT_FLAGS" or event=="UNIT_CONNECTION") and name~="player"
+        and (type(name)~="string" or not (name:match("^raid%d+$") or name:match("^party%d+$"))) then return end
+    if (event=="UNIT_FLAGS" or event=="UNIT_CONNECTION") and (A.assignmentBackupUnits or {})[name] then
+        A:RefreshAssignmentBackups()
+    end
+    A:QueueBuffReminderRefresh()
 end)
-events:SetScript("OnUpdate",function(_,dt)
-    if not ready then return end
-    elapsed=elapsed+dt;if elapsed<1 then return end;elapsed=0;A:RefreshBuffReminders()
+events:SetScript("OnUpdate",function()
+    local due=A.buffReminderDue
+    if ready and due and A.Client:Uptime()>=due then A:RefreshBuffReminders() end
 end)

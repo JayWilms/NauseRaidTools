@@ -318,13 +318,39 @@ item.status='closed'
 item.responses={[peer]={choice=1},[backup]={choice=1}}
 assert(action(backup,{op='award',item=item.id,target=peer}))
 assert(#chat==3 and chat[3]:find('awarded to '..peer,1,true))
+assert(chat[3]:find('[Council Blade]',1,true) and not chat[3]:find('|',1,true),'award chat included item-link escape codes')
+for _,line in ipairs(chat) do assert(not line:find('|',1,true),'LC chat contains hyperlink/colour markup') end
 assert(action(backup,{op='correctAward',item=item.id,target=backup,expectedRevision=1,expectedWinner=peer,reason='Correction'}))
 assert(#chat==4 and chat[4]:find('Award corrected',1,true))
+assert(chat[4]:find('[Council Blade]',1,true) and not chat[4]:find('|',1,true),'correction did not use plain item name')
 assert(not action(backup,{op='correctAward',item=item.id,target=backup,expectedRevision=1,expectedWinner=peer,reason='Retry'}))
 assert(#chat==4)
 assert(action(leader,{op='announcementSetting',key='responses',enabled=false}))
 assert(action(backup,{op='open',item=A.state.items[2].id}) and #chat==4)
 A:Changed();A:Publish();assert(#chat==4)
+-- Native legacy sending is preferred, with a checked modern fallback.
+local legacyMessages=0
+SendChatMessage=function(text,channel) assert(channel=='RAID');legacyMessages=legacyMessages+1 end
+local oldModern=C_ChatInfo.SendChatMessage
+C_ChatInfo.SendChatMessage=function() error('should not use modern when legacy succeeded') end
+assert(A:SendLootAnnouncement('[Nause] native path') and legacyMessages==1 and A.lastLootAnnouncement.sent)
+SendChatMessage=function() return false end
+C_ChatInfo.SendChatMessage=oldModern
+local previous=#chat
+assert(A:SendLootAnnouncement('[Nause] fallback') and #chat==previous+1)
+SendChatMessage=function() error('unavailable') end
+C_ChatInfo.SendChatMessage=function() error('unavailable') end
+assert(not A:SendLootAnnouncement('[Nause] rejected') and not A.lastLootAnnouncement.sent)
+assert(lastMessage:find('could not be sent',1,true))
+SendChatMessage=nil;C_ChatInfo.SendChatMessage=oldModern
+-- A confirmed award is announced even if the following UI refresh throws.
+local nextItem=A.state.items[2];nextItem.status='closed';nextItem.responses={[peer]={choice=1}}
+local oldChanged=A.Changed
+A.Changed=function() error('simulated display failure') end
+local before=#chat
+local accepted=pcall(action,backup,{op='award',item=nextItem.id,target=peer})
+assert(not accepted and nextItem.status=='awarded' and #chat==before+1 and chat[#chat]:find('awarded to',1,true))
+A.Changed=oldChanged
 A.demo=true
 assert(not A:LiveAnnouncementSettings('award'))
 ''')

@@ -37,6 +37,7 @@ patchEnvironment(env)
 a.ShowConfirmation=a.RealShowConfirmation
 local s={}
 for line in io.lines(companion.."/NauseRaidTools/NauseRaidTools.toc") do
+    line=line:gsub("\r$", "")
     if line:match("^SoftRes/.*%.lua$") then assert(loadfile(companion.."/NauseRaidTools/"..line,"t",env))("NauseRaidTools",a) end
 end
 s=a.SoftRes
@@ -60,6 +61,7 @@ assert(s:Command("lock"))
 s:ShowResults()
 check(s.leaderRollUI.nrtChrome and s.leaderRollUI.input:GetBackdrop(),"Results lacks shared frame/input styling")
 assert(s:Command("roll 279259"))
+s:ShowPugSetup();s:RenderSessionSetup()
 check(not s.sessionSetup.lock:IsEnabled(),"reservation lock remained enabled mid roll")
 assert(s:AcceptRoll(s.session,a.me,50,1,100,a.roster));assert(s:AcceptRoll(s.session,"Raider-Realm",90,1,99,a.roster))
 local ranked=s:RankedRolls(s.session,a.roster)
@@ -144,6 +146,7 @@ local peerBase,peerEnv=client("Raider-Realm");patchEnvironment(peerEnv)
 peerBase.ShowConfirmation=peerBase.RealShowConfirmation
 local peer={}
 for line in io.lines(companion.."/NauseRaidTools/NauseRaidTools.toc") do
+    line=line:gsub("\r$", "")
     if line:match("^SoftRes/.*%.lua$") then assert(loadfile(companion.."/NauseRaidTools/"..line,"t",peerEnv))("NauseRaidTools",peerBase) end
 end
 peer=peerBase.SoftRes

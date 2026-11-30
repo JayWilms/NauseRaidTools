@@ -136,7 +136,7 @@ function A:RenderVersionCheck()
         if name then
             local entry=r.members[name];local status,correct=self:VersionMemberStatus(name)
             if entry then detected=detected+1 end;if correct then matched=matched+1 end
-            local values={name..(name==r.me and " (you)" or ""),entry and entry.nrt or "—",status}
+            local values={self:PlayerLabel(name)..(name==r.me and " (you)" or ""),entry and entry.nrt or "—",status}
             for n,cell in ipairs(row.cells) do cell:SetText(values[n]) end
             row.cells[3]:SetTextColor(correct and .35 or 1,correct and .85 or .70,correct and .50 or .35)
         end

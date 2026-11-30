@@ -135,7 +135,7 @@ function A:Render(...)
     local result=originalRender(self,...);S:RefreshModeControls();return result
 end
 function A:RenderSettings(...)
-    local result=originalSettings(self,...);S:RefreshModeControls();return result
+    local result=originalSettings(self,...);if result then S:RefreshModeControls() end;return result
 end
 local originalSRRender=S.Render
 function S:Render(...)

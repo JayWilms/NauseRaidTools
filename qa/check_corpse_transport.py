@@ -28,6 +28,12 @@ function A.Client:ClockReady() return true end
 function A.Client:InRaid() return true end
 function A.Client:InGroup() return true end
 function A.Client:Invoke(fn,...) if type(fn)~='function' then return false end;return pcall(fn,...) end
+A.announcementMessages={}
+local function chat(text,channel)
+    assert(channel=='RAID' and #text<=255)
+    A.announcementMessages[#A.announcementMessages+1]=text
+end
+function A.Client:Get(api) if api=='C_ChatInfo.SendChatMessage' then return chat end end
 function A.Client:Call(api,prefix,message,channel,target)
     assert(api=='C_ChatInfo.SendAddonMessage')
     outbox[#outbox+1]={prefix=prefix,message=message,target=target}

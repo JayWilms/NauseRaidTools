@@ -73,9 +73,9 @@ check(not a:CommitAssignmentPlan(bad) and b.revision==rev,"invalid template part
 check(#chats==0,"preparation automatically posted chat")
 grouped=true;a:RefreshRoster();b=a:AssignmentBoard();a:LoadAssignmentTemplate("Week one");b=a:AssignmentBoard()
 check(a:EditAssignment("activate",nil,beta),"select current encounter")
-check(a:AnnounceAssignments() and #chats==2,"announcement included other encounters")
+check(a:AnnounceAssignments() and #chats==0 and a:PostAssignmentAnnouncement() and #chats==1,"announcement included other encounters")
 check(chats[1][1]:find("Boss Beta",1,true) and not chats[1][1]:find("Kick rotation",1,true),"announcement omitted encounter or leaked other jobs")
-check(chats[2][1]:find("backup Backup Realm",1,true),"announcement omitted full backup name")
+check(chats[1][1]:find("backup Backup Realm",1,true),"announcement omitted full backup name")
 check(not a:CreateAssignmentPractice(),"practice data created in live group")
 a:BuildUI();a:ShowAdvancedAssignments();local ui=a.ui.assignmentAdvanced
 ui.filter="mine";a:RenderAdvancedAssignments();check(not ui.rows[1]:IsShown(),"personal view showed another player's job")
@@ -123,7 +123,7 @@ check(a:LoadAssignmentTemplate("Keep this raid") and #b.rows>0,"new raid erased 
 -- Malformed version-two snapshots are rejected without running a reducer.
 grouped=true;a.me=names[4];a:RefreshRoster();a.assignmentOwner=names[1];a.assignmentBoard=b
 local snapshot=a.Copy(b);snapshot.owner=names[1];snapshot.epoch=nil
-local success=pcall(a.Packet,a,names[1],{kind="raidAssignments7",protocol=a.protocol,op="state",data=snapshot},"RAID")
+local success=pcall(a.Packet,a,names[1],{kind="raidAssignments10",protocol=a.protocol,op="state",data=snapshot},"RAID")
 check(success and a.assignmentBoard==b,"malformed snapshot crashed or changed plan")
 a:Packet(names[1],{kind="raidAssignments",protocol=a.protocol,op="state",data={rows={}}},"RAID")
 check(a.assignmentBoard==b,"legacy wire traffic flattened the plan")

@@ -26,7 +26,7 @@ local players=0;for _ in pairs(a.roster) do players=players+1 end
 check(players==20 and #s.session.lootEntries==10,"wrong fixture roster or loot size")
 check(s.session.lootEntries[1].guid~=s.session.lootEntries[2].guid and s.session.lootEntries[1].link==s.session.lootEntries[2].link,"duplicate copies not separately represented")
 check(s.sessionSetup:IsShown() and s.sessionSetup.status:GetText():find("SOLO TEST",1,true),"test was not visibly labelled")
-check(s.sessionSetup.summary:GetText():find("16/20 submitted",1,true),"fixture submission states missing")
+check(s.sessionSetup.summary:GetText():find("16/20 Submitted",1,true),"fixture submission states missing")
 check(a.ui.lootPanels.timer.window.title:GetText():find("SOLO TEST",1,true),"Loot window was not labelled as a test")
 s:Render();s:Render()
 check(not s.sessionSetup.status:GetText():find("SOLO TEST · SOLO TEST",1,true),"test banner duplicated while rendering")
@@ -93,6 +93,7 @@ local provider=e.LibStub;e.LibStub=nil
 check(not s:StartTest() and not s.test and not a.demo,"missing source data left a pending test")
 e.LibStub=provider
 
+a:ShowSettings();a:SelectSettingsPage("Advanced")
 a.ui.lootCouncilTest:GetScript("OnClick")()
 check(a.demo and a.state and not s.test,"Loot Council button did not start existing solo simulation")
 check(a.ui.lootCouncilTest:GetText()=="End Loot Council test" and not a.ui.softResTest:IsEnabled(),"council test did not update paired controls")

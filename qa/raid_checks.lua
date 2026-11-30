@@ -33,7 +33,10 @@ e.C_ChatInfo.SendChatMessage=function(message,channel) chats[#chats+1]={message=
 a:RefreshRoster();a:BuildUI()
 local function byName(report,name) for _,row in ipairs(report.rows) do if row.name==name then return row end end end
 local displayLines=a:RaidCheckAnnouncementLines({groups={food={label="Missing Food",names={"Zergul-Exe","Saint-Arabella"}}},unknown=0})
-check(displayLines[1]=="[Nause] Missing Food: Zergul Exe, Saint Arabella","raid announcement did not use full spaced names")
+check(displayLines[1]=="[Nause] Raid Check | Missing Food: Zergul Exe, Saint Arabella","raid announcement did not use full spaced names")
+local compact=a:RaidCheckAnnouncementLines({groups={food={label="Missing Food",names={"Zergul-Exe"}},flask={label="Missing Flask",names={"Saint-Arabella"}}},unknown=1})
+check(#compact==1 and compact[1]:find("Missing Food: Zergul Exe",1,true) and compact[1]:find("Missing Flask: Saint Arabella",1,true)
+    and compact[1]:find("not counted as missing",1,true),"short readiness issues were not combined or lost unknown-data distinction")
 local report=a:ScanRaidChecks();local tank=byName(report,names[3]);local mage=byName(report,names[2])
 check(#report.rows==6 and report.offline==1 and report.dead==1,"raid scan omitted members or life status")
 check(mage.effects.fortitude=="Present" and mage.effects.mark=="Present" and mage.effects.food=="Present" and mage.effects.consumable=="Present","group/rank buffs or recognised food/elixir were called missing")
@@ -150,10 +153,13 @@ report=a:ScanRaidChecks();check(byName(report,names[1]).ready=="No reply","ready
 for i=7,40 do names[i]=string.format("Raider%02d-Realm",i);classes[i]="WARRIOR";auras[i]={};online[i]=true;dead[i]=false;visible[i]=true end
 a:ShowRaidChecks();local f=a.ui.raidChecks;f.scroll:SetVerticalScroll(100000);a:RenderRaidChecks()
 check(#a.raidCheckReport.rows==40 and #f.rows==42 and f.rows[1].name:GetText()~="","raid list failed to scroll through 40 players")
+check(f.nrtHeader:GetWidth()==f:GetWidth() and f.title:GetWidth()==f:GetWidth()-110,"wide player view left title bar at its original width")
 f.issues:GetScript("OnClick")();check(f.rows[1].issue:IsShown() and not f.rows[1].cells[1]:IsShown(),"By Issue view did not group affected players")
 check(f:GetHeight()<=658 and not f.headers[1]:IsShown(),"grouped view exceeded the compact height or retained icon headers")
+check(f.nrtHeader:GetWidth()==f:GetWidth() and f.title:GetWidth()==f:GetWidth()-110,"issue view did not shrink the title bar")
 f.players:GetScript("OnClick")();check(f.headers[1]:IsShown() and f.rows[1].cells[1]:IsShown() and not f.rows[1].issue:IsShown(),"returning from grouped view did not restore the icon grid")
-f.filter:GetScript("OnClick")();check(a.raidCheckIssuesOnly and f.filter:GetText()=="Show: Issues","compact issue filter lost its state")
+check(f.nrtHeader:GetWidth()==f:GetWidth(),"returning to Players did not expand the title bar")
+f.filter:GetScript("OnClick")();check(a.raidCheckIssuesOnly and f.filter:GetText()=="Issues Only","compact issue filter lost its state")
 for _,line in ipairs(a:RaidCheckAnnouncementLines(a.raidCheckReport)) do check(#line<=255,"large raid announcement exceeded chat length") end
 -- Scrollbar, wheel and bottom-edge resizing use the current viewport.
 f.scroll.GetVerticalScrollRange=function() return math.max(0,f.content:GetHeight()-f.scroll:GetHeight()) end
@@ -193,4 +199,13 @@ check(a:WindowLayoutStore().raidCheckHeight==nil and f:GetHeight()<chosenHeight,
 assert(a:SetRaidCheckHeight(700));assert(a:ResetOneWindowLayout("NauseRaidToolsRaidChecks"))
 check(a:WindowLayoutStore().raidCheckHeight==nil,"Reset Window did not clear the saved Raid Check height")
 check(a.ui.settingsPages["Raid Tools"] and a.ui.launcherButtons["Raid Check"],"Raid Check entry points missing")
+-- Footer buttons share one layout in both widths and with manual height.
+for _,view in ipairs({"players","issues"}) do
+ a.raidCheckView=view;a:RenderRaidChecks()
+ for index,control in ipairs({f.settings,f.autoHeight,f.close}) do
+  local point,_,_,x,y=control:GetPoint()
+  check(control:GetWidth()==100 and control:GetHeight()==26,"footer button sizes differ")
+  check(point=="TOPLEFT" and x==f:GetWidth()-350+(index-1)*110 and y==-f:GetHeight()+35,"footer button is misaligned/overlapping")
+ end
+end
 print("RAID CHECKS PASS: "..count.." checks; native buffs, rank/group variants, food, unknown/secret data, ready replies, permissions, test isolation and 40-player scrolling")

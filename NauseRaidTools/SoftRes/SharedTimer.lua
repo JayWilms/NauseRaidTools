@@ -20,14 +20,14 @@ function S:TimerLootView()
         end
         if h then awards[h.id]=true end
         if not h or h.status~="delivered" then
-            local view=A.Copy(entry);view.srAward=h and h.id
+            local view=A.Copy(entry);view.link=self:ReservationItemText(tonumber(entry.link:match("item:(%d+)")),entry.link);view.srAward=h and h.id
             entries[#entries+1]=view
         end
     end
     -- Manually entered items also remain visible while awaiting a holder/trade.
     for i,h in ipairs(self.session.history or {}) do
         if h.status=="pending" and not awards[h.id] then
-            entries[#entries+1]={id=10000+i,link="|cffa335ee|Hitem:"..h.item.."::::::::|h[Item "..h.item.."]|h|r",holder=h.holder,guid=h.guid,kind="unknown",srAward=h.id}
+            entries[#entries+1]={id=10000+i,link=self:ReservationItemText(h.item),holder=h.holder,guid=h.guid,kind="unknown",srAward=h.id}
         end
     end
     table.sort(entries,function(a,b) return a.id<b.id end)

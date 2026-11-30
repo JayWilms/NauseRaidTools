@@ -96,6 +96,7 @@ CreateFrame=function() return setmetatable({countdown=false,TitleText=setmetatab
 S.CreateUIFrame=function(_,...) return CreateFrame(...) end
 S.ShowConfirmation=function(_,...) return StaticPopup_Show(...) end
 SlashCmdList={};UISpecialFrames={};UIParent={};RANDOM_ROLL_RESULT="%s rolls %d (%d-%d)"
+assert(loadfile(folder.."/NauseRaidTools/Warnings.lua"))("NauseRaidTools",base)
 load("Runtime.lua");load("UIComponents.lua");load("UI.lua")
 check(S:Command("new 3"),"host start failed")
 check(S:Command("reserve 279259 279259"),"host reservation failed")

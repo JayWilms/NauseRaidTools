@@ -59,8 +59,8 @@ local function run(mode)
     local notices={};local originalAnnounce=host.s.Announce;local sessionBefore=host.a.Encode(host.s.session)
     host.s.Announce=function(self,message,channel) notices[#notices+1]={message=message,channel=channel};return originalAnnounce(self,message,channel) end
     host.s.sessionSetup.announce:GetScript("OnClick")()
-    check(#notices==3 and notices[1].message:find("OPEN",1,true) and notices[2].message:find("!removesr",1,true)
-        and notices[2].message:find("!mysr",1,true) and notices[3].message:find("x2",1,true),"open-session announcement omitted reservation instructions")
+    check(#notices==2 and notices[1].message:find("OPEN",1,true) and notices[2].message:find("!removesr",1,true)
+        and notices[2].message:find("!mysr",1,true) and notices[2].message:find("x2",1,true),"open-session announcement omitted reservation instructions")
     for _,notice in ipairs(notices) do check(notice.channel==mode and #("[Nause SR] "..notice.message)<=255,"session announcement used the wrong channel or exceeded chat length") end
     check(not peer.s:AnnounceSession(),"nonhost could announce the session")
     check(host.a.Encode(host.s.session)==sessionBefore,"announcing changed the session")

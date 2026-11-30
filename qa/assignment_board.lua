@@ -29,7 +29,7 @@ end
 chooser.new:GetScript("OnClick")();u.assignmentNameDialog.name:SetText("Guild Raid");u.assignmentNameDialog.confirm:GetScript("OnClick")()
 check(f:IsShown() and not chooser:IsShown() and not f.practice,"new raid did not open the simple board")
 local b=a:AssignmentBoard();check(b.raidName=="Guild Raid" and e.NauseRaidToolsDB.assignmentTemplates["Guild Raid"],"new raid was not saved in chooser")
-check(#f.tables.tanks==8 and #f.tables.cc==8 and #f.tables.buffs==6,"marker and buff tables missing rows")
+check(#f.tables.tanks==8 and #f.tables.cc==8 and #f.tables.buffs==7,"marker and buff tables missing rows")
 grouped=true;a:RefreshRoster()
 local skull=f.tables.tanks[1];check(skull.marker==8 and skull.label:GetText()=="Skull","marker order does not start with skull")
 check(#skull.controls==3,"tank row does not have tank and two healer dropdowns")
@@ -40,12 +40,41 @@ select(skull.controls[1],names[2]);check(a:AssignmentTarget(h1,"raid"):find("Tan
 select(skull.controls[2],"");check(a:MarkerBoardRow(b,"raid","healer",8,1).player=="","clear dropdown did not unassign healer")
 f.tabs.cc:GetScript("OnClick")()
 local ccPlayers={names[7],names[6],names[5]}
-for i,kind in ipairs({"interrupt","banish","sheep"}) do select(f.tables.cc[1].controls[i],ccPlayers[i]);check(a:MarkerBoardRow(b,"raid",kind,8).player==ccPlayers[i],"CC marker assignment missing") end
+f.tabs.kicks:GetScript("OnClick")();select(f.repeatRows["kick:8:1"].controls[1],ccPlayers[1]);check(a:MarkerBoardRow(b,"raid","interrupt",8).player==ccPlayers[1],"first kick assignment missing")
+f.tabs.cc:GetScript("OnClick")()
+for i,kind in ipairs({"banish","sheep"}) do select(f.tables.cc[1].controls[i],ccPlayers[i+1]);check(a:MarkerBoardRow(b,"raid",kind,8).player==ccPlayers[i+1],"CC marker assignment missing") end
 f.tabs.buffs:GetScript("OnClick")();local fort=f.tables.buffs[2]
-check(fort.buff=="fortitude" and fort.label:GetText()=="Power Word: Fortitude","buff labels not based on native raid buff definitions")
-select(fort.controls[1],names[3]);select(fort.controls[2],names[4]);select(fort.coverage,"1-4")
+check(fort.buff=="fortitude" and fort.label:GetText()=="Prayer of Fortitude","buff labels not based on native raid buff definitions")
+local spirit=f.tables.buffs[3]
+check(spirit.buff=="spirit" and spirit.label:GetText()=="Prayer of Spirit" and spirit.targets==nil,"Spirit is not a raid-wide buff row")
+check(rawget(f,"close")==nil and f.closeButton:GetScript("OnClick")~=nil,"Assignments should use the title-bar close")
+local suggestions=a:RaidPriestBuffSuggestions(b,false)
+check(suggestions.fortitude.player==names[3] and suggestions.fortitude.backup==names[4]
+ and suggestions.spirit.player==names[4] and suggestions.spirit.backup==names[3],"two Priests did not split duties and back each other up")
+check(fort.buffStatus:GetText():find("Suggested:",1,true) and spirit.buffStatus:GetText():find("Priest",1,true),"missing roster suggestions")
+check(not a:MarkerBoardRow(b,"raid","buff",nil,nil,"spirit"),"suggestions created saved assignments")
+spirit.controls[1]:GetScript("OnClick")()
+check(u.settingsDropdown.choices[2][2]==names[4] and u.settingsDropdown.choices[2][1]:find("(suggested)",1,true),"Spirit's suggested Priest was not surfaced in the dropdown")
+a:CloseSettingsDropdown()
+local secondUnit=a.roster[names[4]]
+a.roster[names[4]]=nil
+suggestions=a:RaidPriestBuffSuggestions(b,false)
+check(suggestions.fortitude.player==names[3] and suggestions.spirit.player==names[3]
+ and not suggestions.fortitude.backup and not suggestions.spirit.backup,"one Priest was not suggested for both buffs")
+a.roster[names[4]]=secondUnit
+select(spirit.controls[1],names[3])
+suggestions=a:RaidPriestBuffSuggestions(b,false)
+check(suggestions.spirit.player==names[3] and suggestions.fortitude.player==names[4],"existing Spirit assignment did not guide the Fortitude suggestion")
+select(spirit.controls[1],names[4])
+select(fort.controls[1],names[3]);select(fort.controls[2],names[4])
+check(fort.buffStatus:GetText()=="Whole Raid","assigned Fort did not show raid-wide coverage")
+local savedUnit=a.roster[names[3]];a.roster[names[3]]=nil;a:RenderAssignments()
+check(fort.buffStatus:GetText()=="Backup available","missing provider did not surface their backup")
+a.roster[names[4]]=nil;a:RenderAssignments()
+check(fort.buffStatus:GetText()=="Uncovered","missing providers were not flagged")
+a:RefreshRoster();check(a.roster[names[3]]==savedUnit,"fixture lost raid roster")
 local buff=a:MarkerBoardRow(b,"raid","buff",nil,nil,"fortitude")
-check(buff.player==names[3] and buff.backup==names[4] and buff.target=="1-4","buff player/backup/coverage were not saved")
+check(buff.player==names[3] and buff.backup==names[4] and buff.target=="raid","buff player/backup/coverage were not saved")
 local rev=b.revision;select(fort.controls[2],names[3]);check(b.revision==rev,"buff backup can duplicate primary")
 check(#chats==0,"selecting players automatically announced assignments")
 f.save:GetScript("OnClick")();check(#e.NauseRaidToolsDB.assignmentTemplates["Guild Raid"].rows==#b.rows,"Save Raid omitted cells")
@@ -53,18 +82,36 @@ f.save:GetScript("OnClick")();check(#e.NauseRaidToolsDB.assignmentTemplates["Gui
 a:ShowAssignments();select(chooser.raid,"plan:Guild Raid");chooser.open:GetScript("OnClick")();a:AcceptConfirmation()
 check(f:IsShown() and a:AssignmentBoard().raidName=="Guild Raid" and not chooser:IsShown(),"saved raid load did not return to simple board")
 b=a:AssignmentBoard();check(a:MarkerBoardRow(b,"raid","banish",8).player==names[6],"saved raid lost banish marker")
+check(a:MarkerBoardRow(b,"raid","buff",nil,nil,"spirit").player==names[4],"saved raid lost Spirit assignment")
 a:ShowAssignmentNameDialog("save");u.assignmentNameDialog.name:SetText("Guild Raid copy");u.assignmentNameDialog.confirm:GetScript("OnClick")()
 check(b.raidName=="Guild Raid copy" and e.NauseRaidToolsDB.assignmentTemplates["Guild Raid copy"].raidName=="Guild Raid copy","Save As retained the wrong internal raid name")
 -- Every marker and buff entry uses the common player dropdown, including long practice lists.
 a:OpenSimpleAssignmentsBoard(true)
 check(f.practice and a:SimpleAssignmentBoard().raidName=="Test Raid","Test Raid not offered/opened")
 check(not f.save:IsEnabled() and not e.NauseRaidToolsDB.assignmentTemplates["Test Raid"],"Test Raid can overwrite saved raids")
+f.tabs.buffs:GetScript("OnClick")()
+local kings=f.tables.buffs[5];local might=f.tables.buffs[6]
+check(kings:IsShown() and #f.tables.buffs==7 and not f.buffClassMenu,"obsolete blessing class rows or selector remain")
+select(kings.controls[1],"TestPaladin01-Practice")
+local targets=f.blessingTargetsMenu
+check(targets:IsShown() and targets.draft.paladin=="TestPaladin01-Practice","choosing primary did not open class coverage")
+targets.classButtons[1]:GetScript("OnClick")();targets.apply:GetScript("OnClick")()
+local warriorKings=a:MarkerBoardRow(a:SimpleAssignmentBoard(),"raid","buff",nil,nil,"kings",nil,2)
+check(warriorKings and warriorKings.target=="class:WARRIOR","class-specific blessing target lost")
+select(might.controls[1],"TestPaladin01-Practice")
+check(not targets.classButtons[1]:IsEnabled(),"same paladin can cover conflicting blessings")
+a:CloseBlessingTargetsMenu()
+select(might.controls[1],"TestTank02-Practice")
+targets.classButtons[1]:GetScript("OnClick")();targets.apply:GetScript("OnClick")()
+check(a:MarkerBoardRow(a:SimpleAssignmentBoard(),"raid","buff",nil,nil,"might",nil,2).player=="TestTank02-Practice","different paladin coverage not saved")
 local liveRev=b.revision;local liveCount=#b.rows;local savedCount=0;for _ in pairs(e.NauseRaidToolsDB.assignmentTemplates) do savedCount=savedCount+1 end
 local sent=#a.sent;local chatCount=#chats
 local practiceNames=a:SimpleAssignmentPlayerChoices();check(#practiceNames>=21,"practice dropdown does not include a rehearsal roster")
 f.tabs.tanks:GetScript("OnClick")();select(f.tables.tanks[1].controls[1],"TestTank03-Practice")
 check(a:MarkerBoardRow(a:SimpleAssignmentBoard(),"raid","tank",8).player=="TestTank03-Practice","practice member dropdown did not save locally")
 f.announce:GetScript("OnClick")()
+check(u.assignmentAnnouncement:IsShown() and #chats==chatCount,"announcement did not preview before posting")
+check(a:PostAssignmentAnnouncement(),"practice local preview failed")
 check(b.revision==liveRev and #b.rows==liveCount and #a.sent==sent and #chats==chatCount,"practice edits/preview changed live state or sent messages")
 check(#printed>0 and printed[#printed]:find("Test",1,true),"practice announcement did not produce local preview")
 check(not a:SaveSimpleAssignmentRaid("Test data"),"practice data can be saved to a real raid")
@@ -86,6 +133,6 @@ sent=#a.sent;chatCount=#chats;select(f.tables.tanks[1].controls[2],"TestHealer06
 check(#a.sent==sent and #chats==chatCount,"group member practice leaked to the group")
 -- Smaller screens retain scrollable tables and footer controls.
 local oldHeight=e.UIParent.GetHeight;e.UIParent.GetHeight=function() return 530 end;a:RenderAssignments()
-check(f:GetHeight()==506 and f.scroll:GetHeight()==236,"compact board does not fit a smaller screen")
+check(f:GetHeight()==506 and f.scroll:GetHeight()==204,"compact board does not fit a smaller screen")
 e.UIParent.GetHeight=oldHeight
 print("Simple assignment board: "..count.." checks passed; chooser, markers, member dropdowns, buffs, saves, overrides, test isolation and permissions")

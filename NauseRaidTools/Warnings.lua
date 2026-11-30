@@ -39,12 +39,13 @@ end
 
 local announcementEvent={lootReport="tracked",bagLoot="tracked",open="responses",queueLoot="responses",
     award="awards",correctAward="awards"}
+local automaticAwardEvents={routeLoot=true,corpseNativeReceipt=true,corpseReceipt=true,corpseCleared=true}
 function A:LiveAnnouncementSettings(op)
     local key=announcementEvent[op]
-    if key and self.state and not self.demo and not self.state.groupTest and not self.recoveryPending
+    if (key or automaticAwardEvents[op]) and self.state and not self.demo and not self.state.groupTest and not self.recoveryPending
         and self:IsLeader() and self.Client:InRaid() then
         local settings=self:AnnouncementSettings()
-        if settings[key] then return settings end
+        if (key and settings[key]) or (automaticAwardEvents[op] and settings.awards) then return settings end
     end
 end
 
@@ -52,11 +53,54 @@ local function announcementLabel(self,link,limit)
     link=self:EquipmentLink(link)
     local name=link and link:match("|h%[(.-)%]|h")
     if name and not name:find("[|%c]") then
-        if #link<=limit then return link end
+        -- Public LC announcements use names: UI-valid item links can still be
+        -- rejected by the native chat validator on the target client.
         if #name+2<=limit then return "["..name.."]" end
+        if limit>=6 then
+            local size=limit-5
+            while size>0 and name:byte(size+1) and name:byte(size+1)>=128 and name:byte(size+1)<192 do size=size-1 end
+            if size>0 then return "["..name:sub(1,size).."...]" end
+        end
     end
     local itemID=link and link:match("item:(%d+)")
     return itemID and #itemID+6<=limit and ("Item #"..itemID) or "Item"
+end
+
+function A:PlainAnnouncementText(message)
+    if type(message)~="string" then return "" end
+    return (message:gsub("|H[^|]+|h(.-)|h","%1")
+        :gsub("|T.-|t",""):gsub("|A.-|a","")
+        :gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|cn[%w_]+:",""):gsub("|r","")
+        :gsub("[%c]"," "))
+end
+function A:AnnouncementPackets(message,prefix)
+    message=self:PlainAnnouncementText(message);prefix=prefix or ""
+    local packets={};local limit=255-#prefix
+    if limit<4 then return packets end
+    while #message>0 do
+        local size=math.min(#message,limit)
+        while size>0 and message:byte(size+1) and message:byte(size+1)>=128 and message:byte(size+1)<192 do size=size-1 end
+        if size<1 then break end
+        packets[#packets+1]=prefix..message:sub(1,size);message=message:sub(size+1)
+    end
+    return packets
+end
+
+function A:SendLootAnnouncement(message)
+    message=self:PlainAnnouncementText(message)
+    local legacy=SendChatMessage
+    local modern=self.Client:Get("C_ChatInfo.SendChatMessage")
+    local used
+    local function send(fn,label)
+        if type(fn)~="function" then return false end
+        used=label
+        local ok,result=self.Client:Invoke(fn,message,"RAID")
+        return ok and result~=false
+    end
+    local sent=send(legacy,"SendChatMessage") or (modern~=legacy and send(modern,"C_ChatInfo.SendChatMessage")) or false
+    self.lastLootAnnouncement={sent=sent,api=used or "unavailable",bytes=#message}
+    if not sent then self:Print("Loot Council announcement could not be sent. The loot action is still recorded.") end
+    return sent
 end
 
 local function announceItems(self,prefix,links,suffix)
@@ -74,11 +118,32 @@ local function announceItems(self,prefix,links,suffix)
             break
         end
     end
-    self.Client:Call("C_ChatInfo.SendChatMessage",message..suffix,"RAID")
+    return self:SendLootAnnouncement(message..suffix)
 end
 
-function A:AnnounceLootAction(p,settings,trackedBefore)
+function A:AnnounceCouncilAward(item,corrected)
+    if not item or not item.winner then return end
+    local reason
+    if item.automaticAssignment then reason=item.awardReason
+    else
+        local response=(item.responses or {})[item.winner]
+        if response then reason=self:ResponseLabel(response.choice,item) end
+    end
+    reason=type(reason)=="string" and self:PlainAnnouncementText(reason) or ""
+    local winner=self:FullDisplayName(item.winner):gsub("[%c|]","")
+    local prefix=corrected and "[Nause] Award corrected: " or "[Nause] "
+    local suffix=(corrected and " now awarded to " or " awarded to ")..winner..(reason~="" and (" - "..reason) or "").."."
+    return announceItems(self,prefix,{item.link},suffix)
+end
+
+function A:AnnounceLootAction(p,settings,trackedBefore,awardsBefore)
     local op=p.op
+    if settings.awards and automaticAwardEvents[op] and type(awardsBefore)=="number" then
+        for index=awardsBefore+1,#self.state.items do
+            local item=self.state.items[index]
+            if item.automaticAssignment and item.status=="awarded" then self:AnnounceCouncilAward(item,false) end
+        end
+    end
     if settings.tracked and (op=="lootReport" or op=="bagLoot") then
         local links={}
         for i=trackedBefore+1,#self.state.trackedLoot do
@@ -104,12 +169,7 @@ function A:AnnounceLootAction(p,settings,trackedBefore)
         local suffix=duration and duration>0 and (" — "..duration.." seconds to respond.") or " — no time limit."
         announceItems(self,"[Nause] Responses open for ",links,suffix)
     elseif settings.awards and (op=="award" or op=="correctAward") then
-        local item=self:ItemByID(p.item)
-        if not item or item.automaticAssignment then return end
-        local winner=self:FullDisplayName(item.winner):gsub("[%c|]","")
-        local prefix=op=="correctAward" and "[Nause] Award corrected: " or "[Nause] "
-        local suffix=(op=="correctAward" and " now awarded to " or " awarded to ")..winner.."."
-        announceItems(self,prefix,{item.link},suffix)
+        self:AnnounceCouncilAward(self:ItemByID(p.item),op=="correctAward")
     end
 end
 
@@ -403,3 +463,74 @@ function A:TickWarnings()
     if self.ui and not self:IsLootController() then self.ui.checkWindow:Hide() end
     self:TickTradeWarnings()
 end
+
+-- Format received NRT chat locally; do not put custom colour escapes on the wire.
+function A:ColourAnnouncementNames(message)
+    if type(message)~="string" then return message end
+    local plain=message:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    if not plain:match("^%[Nause%]") and not plain:match("^%[Nause SR%]") then return message end
+    local names={};local seen={}
+    local function add(name)
+        local label=self:FullDisplayName(name)
+        if label=="" or seen[label] then return end
+        seen[label]=true
+        local coloured=self:PlayerLabel(name)
+        if coloured~=label then names[#names+1]={label=label,coloured=coloured} end
+    end
+    for name in pairs(self.roster or {}) do add(name) end
+    if self.me then add(self.me) end
+    if #names==0 then return message end
+    table.sort(names,function(a,b) return #a.label>#b.label end)
+    local function word(c) return c~="" and c:find("[%w_\128-\255]")~=nil end
+    local function colourText(text)
+        text=text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+        local out={};local position=1
+        while position<=#text do
+            local first,last,match
+            for _,entry in ipairs(names) do
+                local from=position
+                while from<=#text do
+                    local start,finish=text:find(entry.label,from,true)
+                    if not start then break end
+                    if not word(text:sub(start-1,start-1)) and not word(text:sub(finish+1,finish+1)) then
+                        if not first or start<first then first,last,match=start,finish,entry end
+                        break
+                    end
+                    from=finish+1
+                end
+            end
+            if not first then out[#out+1]=text:sub(position);break end
+            out[#out+1]=text:sub(position,first-1);out[#out+1]=match.coloured;position=last+1
+        end
+        return table.concat(out)
+    end
+    -- Item/player hyperlinks are indivisible: names inside their labels are not players in the announcement.
+    local out={};local position=1
+    while position<=#message do
+        local first,last=message:find("|H.-|h.-|h",position)
+        local colouredStart,colouredEnd=message:find("|c%x%x%x%x%x%x%x%x|H.-|h.-|h|r",position)
+        if colouredStart and (not first or colouredStart<first) then first,last=colouredStart,colouredEnd end
+        if not first then out[#out+1]=colourText(message:sub(position));break end
+        out[#out+1]=colourText(message:sub(position,first-1));out[#out+1]=message:sub(first,last);position=last+1
+    end
+    return table.concat(out)
+end
+function A:RegisterAnnouncementChatColours()
+    if self.announcementChatColoursRegistered then return end
+    local register=ChatFrame_AddMessageEventFilter or (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter)
+    if type(register)~="function" then return end
+    local function filter(_,_,message,...)
+        local coloured=A:ColourAnnouncementNames(message)
+        if coloured~=message then return false,coloured,... end
+    end
+    for _,event in ipairs({"CHAT_MSG_RAID","CHAT_MSG_RAID_LEADER","CHAT_MSG_PARTY","CHAT_MSG_PARTY_LEADER","CHAT_MSG_RAID_WARNING"}) do
+        pcall(register,event,filter)
+    end
+    self.announcementChatColoursRegistered=true
+end
+if type(CreateFrame)=="function" then
+    local announcementColours=CreateFrame("Frame")
+    announcementColours:RegisterEvent("PLAYER_LOGIN");announcementColours:RegisterEvent("PLAYER_ENTERING_WORLD")
+    announcementColours:SetScript("OnEvent",function() A:RegisterAnnouncementChatColours() end)
+end
+A:RegisterAnnouncementChatColours()

@@ -176,19 +176,19 @@ end
 A.ui={settingsStatus=widget(),settingsAccess=widget()}
 A.me='Leader-Realm';A.leader=nil;A.state=nil;A.settingsPage='Session'
 A:RefreshSettingsContext()
-assert(A.ui.settingsStatus.text=='Editing Saved Raid Setup' and not A.ui.settingsAccess.shown)
+assert(A.ui.settingsStatus.text=='Saved Raid Setup' and A.ui.settingsAccess.shown)
 A.leader=A.me;A.state={id='live',master='Master-Realm',council={},items={}}
 A:RefreshSettingsContext()
-assert(A.ui.settingsStatus.text=='Active Session · Raid Leader' and not A.ui.settingsAccess.shown)
+assert(A.ui.settingsStatus.text=='Active Session · Raid Leader' and A.ui.settingsAccess.shown)
 A.me='Council-Realm';A.state.council[A.me]=true;A.settingsPage='Council'
 A:RefreshSettingsContext()
 assert(A.ui.settingsStatus.text=='Active Session · Council' and A.ui.settingsAccess.shown)
 assert(A.ui.settingsAccess.text:find('View only',1,true))
 A.settingsPage='Display';A:RefreshSettingsContext()
-assert(A.ui.settingsStatus.text=='Personal Display Settings' and not A.ui.settingsAccess.shown)
+assert(A.ui.settingsStatus.text=='Personal Settings' and A.ui.settingsAccess.shown)
 A.settingsPage='Responses';A:RefreshSettingsContext()
 assert(A.ui.settingsAccess.shown and A.ui.settingsAccess.text:find('colours remain editable',1,true))
-A.settingsPage='Advanced';A:RefreshSettingsContext();assert(not A.ui.settingsAccess.shown)
+A.settingsPage='Advanced';A:RefreshSettingsContext();assert(A.ui.settingsAccess.shown and A.ui.settingsStatus.text=='Addon Tools')
 A.me='Master-Realm';A.settingsPage='Loot Configuration';A:RefreshSettingsContext()
 assert(A.ui.settingsStatus.text=='Active Session · Master Looter')
 A.me='Raider-Realm';A:RefreshSettingsContext()
@@ -202,7 +202,7 @@ assert(A.ui.settingsAccess.text=='Voting rules are locked during active rounds.'
 A.groupTest=nil;A.state.groupTest=nil;A:RefreshSettingsContext()
 assert(A.ui.settingsStatus.text=='Solo Test · Raid Leader')
 A.demo=nil;A.state=nil;A:RefreshSettingsContext()
-assert(A.ui.settingsStatus.text=='Editing Saved Raid Setup' and not A.ui.settingsAccess.shown)
+assert(A.ui.settingsStatus.text=='Saved Raid Setup' and A.ui.settingsAccess.shown)
 
 A.me='Raider-Realm';A.leader='Leader-Realm';A.state={id='live',master='Master-Realm',council={},items={}}
 A.ui.settingsPages={Session=widget(),Responses=widget(),Display=widget()}
@@ -214,7 +214,7 @@ function A:LayoutSettings() self.layoutNotice=self.ui.settingsHasNotice;self.ui.
 A:SelectSettingsPage('Responses')
 assert(A.settingsPage=='Responses' and A.ui.settingsAccess.shown and A.layoutNotice)
 A:SelectSettingsPage('Display')
-assert(A.settingsPage=='Display' and not A.ui.settingsAccess.shown and not A.layoutNotice)
+assert(A.settingsPage=='Display' and A.ui.settingsAccess.shown and A.layoutNotice)
 assert(A.ui.settingsPages.Display.shown and not A.ui.settingsPages.Responses.shown)
 ''')
 print('Compact Settings status, scoped permission/lock notices and immediate personal/shared tab switching pass.')

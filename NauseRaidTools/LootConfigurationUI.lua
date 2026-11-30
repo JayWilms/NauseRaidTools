@@ -10,11 +10,10 @@ function A:BuildLootConfigurationUI(u,window,text,button,edit,dropdown,position,
     local content=u.settingsPages["Loot Configuration"].content
     u.lootConfigGroups={};u.lootConfigOpen={collection=true,rules=true}
     local function group(key,title)
-        local g={};u.lootConfigGroups[key]=g
-        g.header=button(content,"",0,0,690,function() A:CloseSettingsDropdown();u.lootConfigOpen[key]=not u.lootConfigOpen[key];A:LayoutLootConfiguration() end)
-        g.title=text(g.header,title,14,12,-9,540)
-        g.arrow=button(g.header,"",0,0,34,function() g.header:Click() end);A:StyleRailArrow(g.arrow,1)
-        g.body=CreateFrame("Frame",nil,content)
+        local g=A:CreateSettingsSection(content,title,text,button,function()
+            A:CloseSettingsDropdown();u.lootConfigOpen[key]=not u.lootConfigOpen[key];A:LayoutLootConfiguration()
+        end)
+        u.lootConfigGroups[key]=g
         return g.body
     end
     local collection=group("collection","Collection")

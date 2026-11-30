@@ -22,6 +22,12 @@ function A:ReadManualBagItem(bag,slot)
     end
 end
 function configure(f,s,e,m) focused,shown,enabled,master=f,s,e,m end
+function CreateFrame()
+    local f={scripts={}}
+    function f:RegisterEvent() end
+    function f:SetScript(name,callback) self.scripts[name]=callback end
+    return f
+end
 function IsModifiedClick(kind) return shift and kind=='CHATLINK' end
 function setShift(value) shift=value end
 function hooksecurefunc(target,key,callback)
@@ -42,6 +48,17 @@ function HandleModifiedItemClick(item,location)
     return false
 end
 ContainerFrameItemButtonMixin={}
+-- A bag button copied its native callback before the shared mixin was hooked.
+local nativeClicks=0
+local direct={hooks={},GetBagID=function() return 0 end,GetID=function() return 2 end}
+function direct:HookScript(name,callback) self.hooks[#self.hooks+1]=callback end
+function clickDirect()
+    nativeClicks=nativeClicks+1
+    for _,callback in ipairs(direct.hooks) do callback(direct,'LeftButton') end
+    return nativeClicks
+end
+function directHookCount() return #direct.hooks end
+ContainerFrameCombinedBags={Items={direct}}
 function ContainerFrameItemButtonMixin:OnModifiedClick()
     local location={GetBagAndSlot=function() return self:GetBagID(),self:GetID() end}
     return HandleModifiedItemClick(link,location)
@@ -80,5 +97,18 @@ configure(false,true,true,true)
 local before=A.manualBagSelection
 assert(not A:CaptureManualLootLink('not an item link'))
 assert(A.manualBagSelection==before)
+-- Direct per-button callbacks work without the shared link-insertion callbacks.
+assert(directHookCount()==1,'bag button hooked more than once')
+setShift(false);clickDirect();assert(A.manualBagSelection==before,'ordinary click captured loot')
+setShift(true);clickDirect();assert(A.manualBagSelection.guid=='Item-copy2','copied bag handler bypassed Add Loot')
+-- Buttons created after opening the dialog are picked up by a bag event.
+local later={hooks={},GetBagID=function() return 0 end,GetID=function() return 1 end}
+function later:HookScript(name,callback) self.hooks[#self.hooks+1]=callback end
+ContainerFrameCombinedBags.Items[2]=later
+A.manualLootLinkHooks.bagEvents.scripts.OnEvent()
+assert(#later.hooks==1,'late-created bag button was not hooked')
+later.hooks[1](later,'LeftButton');assert(A.manualBagSelection.guid=='Item-copy1')
+assert(A:EquipmentLink('|cnIQ4:|Hitem:123:0|h[Sample]|h|r')=='|Hitem:123:0|h[Sample]|h','named colour item link rejected')
+assert(not A:EquipmentLink('|cnIQ4:|Hspell:123|h[Sample]|h|r'),'non-item named link accepted')
 """)
 print('Add Loot hooks passed focus loss, duplicate copies, unreadable slots, hidden/disabled dialog and role checks.')

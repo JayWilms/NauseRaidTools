@@ -1,7 +1,7 @@
 local _, A = ...
 NauseRaidTools = A
 A.displayName = "Nause Raid Tools"
-A.version = "0.12.0-alpha.108"
+A.version = "0.12.0-alpha.124"
 A.protocol = 19
 A.confirmationDialogs = {}
 A.responses = {"BIS", "Upgrade", "Minor Upgrade", "Off-Spec", "PvP", "Pass"}
@@ -111,6 +111,17 @@ function A:FullDisplayName(name)
     if self:IsForever() then return (name:gsub("^([^%-]+)%-(.+)$","%1 %2")) end
     return name
 end
+function A:PlayerLabel(name)
+    if not name then return "Unknown" end
+    local label=self:FullDisplayName(name)
+    local unit=self.roster and self.roster[name] or (name==self.me and "player")
+    local ok,_,class
+    if type(unit)=="string" and self.Client and type(self.Client.Call)=="function" then ok,_,class=self.Client:Call("UnitClass",unit) end
+    local color=ok and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if color then return string.format("|cff%02x%02x%02x%s|r",math.floor(color.r*255+.5),math.floor(color.g*255+.5),math.floor(color.b*255+.5),label) end
+    return label
+end
+
 function A:DisplayNames(names)
     local labels={};for _,name in ipairs(names or {}) do labels[#labels+1]=self:FullDisplayName(name) end
     return labels

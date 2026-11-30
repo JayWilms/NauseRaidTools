@@ -75,7 +75,8 @@ function A:BuildRaidChecksUI(u,window,text,button)
     f.settings=button(f,"Settings",544,-78,76,function()
         f:Hide();A:ShowSettings();A:SelectSettingsPage("Raid Tools");A:FocusWindow(A.ui.settingsHub)
     end)
-    f.filter=button(f,"Show: All",624,-78,136,function() A.raidCheckIssuesOnly=not A.raidCheckIssuesOnly;f.scroll:SetVerticalScroll(0);A:RenderRaidChecks() end)
+    f.allPlayers=button(f,"All Players",600,-78,82,function() A.raidCheckIssuesOnly=false;f.scroll:SetVerticalScroll(0);A:RenderRaidChecks() end)
+    f.filter=button(f,"Issues Only",690,-78,86,function() A.raidCheckIssuesOnly=true;f.scroll:SetVerticalScroll(0);A:RenderRaidChecks() end)
     f.nameHeader=text(f,"Ready / Player",11,14,-142,250)
     f.issueHeader=text(f,"Players",11,244,-142,500);f.issueHeader:Hide()
     f.headers={}
@@ -159,8 +160,9 @@ function A:RenderRaidChecks()
     local width=grouped and 790 or math.max(790,290+#columns*pitch+44)
     if f:GetWidth()~=width then f:SetWidth(width) end
     f.summary:SetWidth(width-28);f.scroll:SetWidth(width-42);f.content:SetWidth(width-42)
-    f.filter:ClearAllPoints();f.filter:SetPoint("TOPLEFT",width-166,-78)
-    f.legend:SetWidth(width-290)
+    f.filter:ClearAllPoints();f.filter:SetPoint("TOPLEFT",width-100,-78)
+    f.allPlayers:ClearAllPoints();f.allPlayers:SetPoint("TOPLEFT",width-190,-78)
+    f.legend:SetWidth(width-370)
     local positions={};for column,index in ipairs(columns) do positions[index]=290+(column-1)*pitch end
     local chrome=218
     f.scroll:ClearAllPoints();f.scroll:SetPoint("TOPLEFT",14,-170)
@@ -172,9 +174,14 @@ function A:RenderRaidChecks()
     if f:GetHeight()~=height then
         local left,top=self:WindowTopLeft(f);f:ClearAllPoints();f:SetPoint("TOPLEFT",UIParent,"TOPLEFT",left,-top);f:SetHeight(height)
     end
+    -- Player/issue views use different widths; resize the title bar with the final window geometry.
+    self:RefreshWindowChrome(f)
     f.scroll:SetHeight(math.max(26,height-chrome));f.legend:ClearAllPoints();f.legend:SetPoint("TOPLEFT",14,-height+29)
-    f.autoHeight:ClearAllPoints();f.autoHeight:SetPoint("TOPLEFT",width-244,-height+35);f.autoHeight:SetEnabled(finite(preferred))
-    f.close:ClearAllPoints();f.close:SetPoint("TOPLEFT",width-130,-height+35)
+    for index,control in ipairs({f.settings,f.autoHeight,f.close}) do
+        control:SetSize(100,26);control:ClearAllPoints()
+        control:SetPoint("TOPLEFT",width-350+(index-1)*110,-height+35)
+    end
+    f.autoHeight:SetEnabled(finite(preferred))
     f.content:SetHeight(math.max(1,#entries*stride))
     local offset=math.max(0,math.min(f.scroll:GetVerticalScroll(),math.max(0,f.content:GetHeight()-f.scroll:GetHeight())))
     if offset~=f.scroll:GetVerticalScroll() then f.scroll:SetVerticalScroll(offset) end
@@ -228,9 +235,16 @@ function A:RenderRaidChecks()
     local ready=0;for _,row in ipairs(report.rows) do if row.ready=="Ready" then ready=ready+1 end end
     local check=self.raidReadyCheck;local pending=check and not check.finished and self.Client:Uptime()<check.expires
     f.summary:SetText(ready.."/"..#report.rows.." ready"..(pending and (" | "..math.ceil(check.expires-self.Client:Uptime()).."s") or "").." | "..report.offline.." offline | "..report.dead.." dead | "..report.missing.." missing | "..report.unknown.." unknown")
-    f.legend:SetText("Buffs - Colour: present   Red X: missing   ?: unknown   Dim: not required")
+    f.legend:SetText("Buffs: present | X missing | ? unknown | dim not required")
     f.players:SetEnabled(grouped);f.issues:SetEnabled(not grouped)
-    f.filter:SetText(self.raidCheckIssuesOnly and "Show: Issues" or "Show: All");f.filter:SetEnabled(not grouped)
+    f.filter:SetText("Issues Only");f.filter:SetEnabled(not grouped);f.allPlayers:SetEnabled(not grouped)
+    self:SetSelectedButton(f.filter,not grouped and self.raidCheckIssuesOnly==true)
+    self:SetSelectedButton(f.allPlayers,not grouped and not self.raidCheckIssuesOnly)
+    self:SetSelectedButton(f.players,not grouped);self:SetSelectedButton(f.issues,grouped)
+    self:SetControlReason(f.filter,"By Issue already groups the issues. Choose Players to filter individual players.")
+    self:SetControlReason(f.allPlayers,"Choose Players to see everyone in the group.")
+    self:SetControlReason(f.ready,pending and "A ready check is already running." or self.Client:Combat() and "Ready checks are unavailable in combat." or self.demo and "Native ready checks are unavailable during loot tests." or "Requires group leader or assistant permissions and the native ready-check function.")
+    self:SetControlReason(f.announce,"Only the group leader or an assistant can announce issues.")
     f.ready:SetEnabled(self:CanControlRaidChecks() and not self.demo and not self.Client:Combat() and not pending and type(self.Client:Get("DoReadyCheck"))=="function")
     f.announce:SetEnabled(self:CanControlRaidChecks());self:RefreshScrollChrome(f.scroll,math.max(0,f.content:GetHeight()-f.scroll:GetHeight()),offset)
     self.renderingRaidChecks=nil

@@ -2,7 +2,11 @@
 ## Title: Nause Raid Tools
 ## Notes: Loot Council, SoftRes, loot tracking, assignments and raid tools.
 ## Author: Joshua Wilmshurst
-## Version: 0.12.0-alpha.108
+## IconTexture: Interface\AddOns\NauseRaidTools\Assets\NRTMonogram.tga
+## AddonCompartmentFunc: NauseRaidTools_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: NauseRaidTools_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: NauseRaidTools_OnAddonCompartmentLeave
+## Version: 0.12.0-alpha.124
 ## SavedVariables: NauseRaidToolsDB, NauseSoftReserveDB
 ## OptionalDeps: ItemDB, AtlasLootClassic, AtlasLootClassic_DungeonsAndRaids
 Core.lua
@@ -16,6 +20,7 @@ Archive.lua
 WireCodec.lua
 Network.lua
 Features.lua
+TextSize.lua
 Recovery.lua
 Awards.lua
 History.lua
@@ -33,11 +38,18 @@ LootUI.lua
 Warnings.lua
 VersionCheck.lua
 AutoInvite.lua
+MinimapButton.lua
 RaidChecks.lua
 RaidChecksUI.lua
 RaidAssignments.lua
 RaidAssignmentsUI.lua
 RaidAssignmentBoard.lua
+RaidHelperImport.lua
+AssignmentReplacements.lua
+KickRotations.lua
+AssignmentAutoFill.lua
+PrePullCheck.lua
+BulkBlessings.lua
 BuffReminderClicks.lua
 BuffReminders.lua
 SettingsUI.lua

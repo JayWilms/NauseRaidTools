@@ -3,7 +3,8 @@ local function number(v) return type(v)=="number" and v==v and math.abs(v)<10000
 function A:BuffReminderClickBinding(target,key)
     local unit=target.unit
     if type(unit)~="string" or not (unit=="player" or unit:match("^party[1-4]$") or unit:match("^raid%d+$")) or self:Name(unit)~=target.name then return end
-    local definition;for _,def in ipairs(self.raidCheckDefinitions) do if def.key==key then definition=def;break end end
+    local buff=self.assignmentBuffDefinitions[key]
+    local definition=buff and buff.effect
     if not definition or not definition.provider then return end
     local id=(definition.nameIDs or definition.ids)[1]
     local ok,spell=self.Client:Call("C_Spell.GetSpellName",id)
@@ -22,7 +23,7 @@ end
 function A:PositionBuffReminderClicks()
     if self.Client:Combat() or self.buffReminderPositioning then return end
     local f=self.ui and self.ui.buffReminders
-    if not f or not f:IsShown() or f.nrtCollapsed==true or not self:BuffRemindersAllowed() then self:HideBuffReminderClicks();return end
+    if not f or not f:IsShown() or f.nrtCollapsed==true or not self:BuffRemindersAllowed(self.buffReminderSettingsCache) then self:HideBuffReminderClicks();return end
     if type(self.Client:Get("RegisterStateDriver"))~="function" or type(self.Client:Get("UnregisterStateDriver"))~="function" or type(self.Client:Get("C_Macro.RunMacroText"))~="function" then self:HideBuffReminderClicks();return end
     local left,top=f.scroll:GetLeft(),f.scroll:GetTop();local scale=f:GetEffectiveScale()/UIParent:GetEffectiveScale()
     if not number(left) or not number(top) or not number(scale) or scale<=0 then return end
