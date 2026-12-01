@@ -667,13 +667,13 @@ function A:RestoreSimpleAssignmentDefault(cell,stamp)
 end
 
 function A:SimpleRaidChoices()
-    self:InitStorage();local choices={};local b=self:AssignmentBoard()
-    if b and (#b.rows>0 or #b.encounters>0 or b.raidName~="Custom raid") then choices[#choices+1]={"Current Raid: "..b.raidName,"current"} end
+    self:InitStorage();local choices={{"Custom Raid","custom"}};local b=self:AssignmentBoard()
     local names={};for name in pairs(NauseRaidToolsDB.assignmentTemplates or {}) do names[#names+1]=name end;table.sort(names)
     for _,name in ipairs(names) do choices[#choices+1]={name,"plan:"..name} end
     names={};for name,p in pairs(NauseRaidToolsDB.profiles or {}) do if p.raidAssignmentPlan or p.raidAssignments then names[#names+1]=name end end;table.sort(names)
     for _,name in ipairs(names) do choices[#choices+1]={name.." (raid profile)","profile:"..name} end
-    choices[#choices+1]={"Test Raid","test"};return choices
+    if b and (#b.rows>0 or #b.encounters>0 or b.raidName~="Custom raid") then choices[#choices+1]={"Current Raid: "..b.raidName,"current"} end
+    return choices
 end
 function A:AdoptSharedAssignmentTest()
     local u=self.ui;if not u then return end
@@ -722,12 +722,19 @@ function A:OpenSimpleAssignmentsBoard(practice)
     self:BuildUI()
     local u=self.ui;local f=u.assignments;f.practice=practice==true;f.viewEncounter=nil
     if f.practice then self:CreateSimpleAssignmentTest() end
-    u.assignmentChooser:Hide();u.assignmentNameDialog:Hide();u.assignmentAdvanced:Hide();self:CloseSettingsDropdown()
+    u.assignmentLauncher:Hide();u.assignmentChooser:Hide();u.assignmentNameDialog:Hide();u.assignmentAdvanced:Hide();self:CloseSettingsDropdown()
     f:Show();self:RenderAssignments();self:FocusWindow(f);self:QueueBuffReminderRefresh();return true
 end
 function A:OpenChosenAssignmentRaid()
     local choice=self.ui.assignmentChooser.choice
-    if choice=="test" then return self:OpenAssignmentTest() end
+    if choice=="custom" then
+        if self.Client:Combat() then return false end
+        local chooser=self.ui.assignmentChooser
+        local dialog=self.ui.assignmentNameDialog
+        dialog.mode="new";dialog.name:SetText(chooser.customName:GetText())
+        self:AcceptAssignmentName(chooser)
+        return
+    end
     if choice=="current" then return self:OpenSimpleAssignmentsBoard(false) end
     if not choice or not self:CanEditAssignments() or self:AssignmentLeader()~=self.me then return false end
     if not self:ConfirmAssignmentAction("load",choice:match("^[^:]+:(.*)$"),choice) then return false end
@@ -1063,17 +1070,30 @@ function A:BuildAssignmentsUI(u,window,text,button,edit)
         personal.rows[index]=row;return row
     end
     personal.empty=text(personal.content,"",12,8,-10,416);personal.empty:SetHeight(52)
-    local chooser=window("NauseRaidToolsAssignmentChooser","Assignments | Choose a Raid",620,260,true)
+    local launcher=window("NauseRaidToolsAssignmentLauncher","Assignments",500,190,true)
+    u.assignmentLauncher=launcher
+    launcher.new=button(launcher,"New Raid",20,-46,460,function() launcher:Hide();A:ShowAssignmentRaidPicker() end)
+    launcher.import=button(launcher,"Import Roster",20,-88,460,function() launcher:Hide();A:ShowAssignmentRosterSetup() end)
+    button(launcher,"Test Raid",20,-130,460,function()
+        if A:OpenAssignmentTest() then launcher:Hide() end
+    end)
+    local chooser=window("NauseRaidToolsAssignmentChooser","Choose Raid",560,250,true)
     u.assignmentChooser=chooser
-    text(chooser,"Which raid are you assigning?",13,20,-53,580)
-    chooser.raid=dropdown(chooser,"Choose a Raid",20,-87,580,function() return A:SimpleRaidChoices() end,function(choice)
+    chooser.raid=dropdown(chooser,"Choose Raid",20,-51,520,function() return A:SimpleRaidChoices() end,function(choice)
         chooser.choice=choice;A:RenderAssignments()
     end)
-    chooser.new=button(chooser,"New Raid",20,-137,137,function() A:ShowAssignmentNameDialog("new") end)
-    chooser.open=button(chooser,"Open Raid",167,-137,137,function() A:OpenChosenAssignmentRaid() end)
-    chooser.import=button(chooser,"Raid-Helper Roster",314,-137,137,function() A:ShowRaidHelperImport() end)
-    button(chooser,"Cancel",461,-137,137,function() chooser:Hide() end)
-    chooser.help=text(chooser,"",12,20,-190,580);chooser.help:SetHeight(48)
+    chooser.customLabel=text(chooser,"Raid name",11,20,-90,520)
+    chooser.customName=edit(chooser,20,-109,520,"")
+    chooser.customName:SetMaxLetters(40)
+    chooser.help=text(chooser,"",11,20,-145,520);chooser.help:SetHeight(36);chooser.help:SetWordWrap(true)
+    chooser.open=button(chooser,"Open Assignments",280,-197,260,function() A:OpenChosenAssignmentRaid() end)
+    self:StyleActionButton(chooser.open,"primary")
+    button(chooser,"Back",20,-197,110,function()
+        chooser:Hide()
+        if chooser.fromRoster then A:ShowAssignmentRosterSetup(true) else A:ShowAssignments() end
+    end)
+    u.buildAssignmentRosterSetup=function() self:BuildAssignmentRosterSetup(u,window,text,button,edit) end
+    u.buildWebsiteAssignmentsImport=function() self:BuildWebsiteAssignmentsImport(u,window,text,button) end
     local nameDialog=window("NauseRaidToolsAssignmentName","New Raid",520,220,true)
     u.assignmentNameDialog=nameDialog
     nameDialog.name=edit(nameDialog,20,-86,480,"Raid name");nameDialog.name:SetMaxLetters(40)
@@ -1109,11 +1129,12 @@ function A:BuildAssignmentsUI(u,window,text,button,edit)
         local b=A:SimpleAssignmentBoard();management.deleteSaved:SetEnabled(not f.practice and A:AssignmentLeader()==A.me and b~=nil and (NauseRaidToolsDB.assignmentTemplates or {})[b.raidName]~=nil)
         management:Show();A:FocusWindow(management)
     end)
-    button(f,"Change Raid",470,-53,130,function() A:ShowAssignments() end)
+    button(f,"Change Raid",470,-53,130,function() A:ShowAssignmentRaidPicker() end)
     f.mineButton=button(f,"My Assignments",610,-53,130,function() A:ShowMyAssignments() end)
     button(f,"Refresh",750,-53,130,function() if not f.practice then A:RefreshAssignments(true) else A:RenderAssignments() end end)
     f.summary=text(f,"",11,20,-92,716);f.summary:SetHeight(20)
     f.import=button(f,"Roster",750,-86,130,function() A:ShowAssignmentRoster() end)
+    f.importPlan=button(f,"Import Assignments",444,-86,156,function() A:ShowWebsiteAssignmentsImport() end)
     u.buildRaidHelperImport=function() self:BuildRaidHelperImportUI(u,window,text,button,edit) end
     u.buildRaidJobReassignments=function() self:BuildRaidJobReassignments(u,window,text,button) end
     u.buildPrePullCheck=function() self:BuildPrePullCheckUI(u,window,text,button) end
@@ -1326,6 +1347,7 @@ function A:BuildAssignmentsUI(u,window,text,button,edit)
         if not f.practice then f:Hide();A:ShowAdvancedAssignments() end
     end)
     f.prePull=button(f,"Pre-Pull Check",542,-558,164,function() A:ShowPrePullCheck() end)
+    f.reassign=button(f,"Reassign Assignments",716,-558,164,function() A:ShowRaidJobReassignments() end)
     f:SetScript("OnHide",function()
         A:CloseSettingsDropdown();if u.assignmentAnnouncement and u.assignmentAnnouncement.nrtDialogOwner==f then u.assignmentAnnouncement:Hide() end
         A:CloseBlessingTargetsMenu();A:CloseTranqRotation()
@@ -1340,7 +1362,7 @@ function A:ShowAssignmentNameDialog(mode)
     d.help:SetText(mode=="new" and "Choose a name for your raid. Save changes to the current raid first if you want to keep them." or "Save this raid and its encounters for next time.")
     d.confirm:SetText(mode=="new" and "Create Raid" or "Save Raid");d:Show();self:FocusWindow(d)
 end
-function A:AcceptAssignmentName()
+function A:AcceptAssignmentName(owner)
     local d=self.ui.assignmentNameDialog;local name=(d.name:GetText() or ""):match("^%s*(.-)%s*$")
     if not clean(name,40,false) or name:lower()=="test raid" then self:Print("Use a raid name of 1–40 characters. Test Raid is reserved for practice.");return false end
     if not self:CanEditAssignments() or self:AssignmentLeader()~=self.me then self:Print("Only the group leader can create or save raids.");return false end
@@ -1353,7 +1375,7 @@ function A:AcceptAssignmentName()
         if count>=20 then self:Print("Twenty raids are already saved. Delete an old saved raid from Edit Raid first.");return false end
         if #b.rows>0 or #b.encounters>0 then
             if self:ConfirmAssignmentAction("newRaid",name) then
-                self.confirmationContext.data.openBoard=true;self.confirmationContext.data.saveNewRaid=true;self.ui.confirmation.nrtDialogOwner=d;return true
+                self.confirmationContext.data.openBoard=true;self.confirmationContext.data.saveNewRaid=true;self.ui.confirmation.nrtDialogOwner=owner or d;return true
             end
             return false
         end
@@ -1390,23 +1412,34 @@ function A:RenderAssignments()
     if scope~="raid" and (f.panel=="buffs" or f.panel=="debuffs") then f.panel="tanks";f.scroll:SetVerticalScroll(0) end
     if u.assignmentAdvanced:IsShown() then self:RenderAdvancedAssignments() end
     local leader=self:CanEditAssignments() and self:AssignmentLeader()==self.me
-    local chooser=u.assignmentChooser;local choices=self:SimpleRaidChoices();local label;local saved=0
-    for _,choice in ipairs(choices) do if choice[2]==chooser.choice then label=choice[1] end;if choice[2]:match("^plan:") or choice[2]:match("^profile:") then saved=saved+1 end end
+    local chooser=u.assignmentChooser
+    local label
+    for _,choice in ipairs(self:SimpleRaidChoices()) do
+        if choice[2]==chooser.choice then label=choice[1];break end
+    end
     if not label then chooser.choice=nil end
-    chooser.raid:SetText(label or "Choose a Raid");chooser.new:SetEnabled(leader and not (b and b.test))
-    chooser.import:SetEnabled(self:CanImportRaidHelper())
-    chooser.open:SetEnabled(chooser.choice~=nil and (chooser.choice=="test" or chooser.choice=="current" or leader))
-    chooser.help:SetText(saved==0 and "No saved raids yet. Create a New Raid, or choose Test Raid to try the assignment tables." or "Choose a saved raid, your current raid, or Test Raid. Tests share with your group; solo tests stay local.")
-    if not leader and not f.practice then chooser.help:SetText("Open the current shared raid or Test Raid. Only the group leader can create or load saved raids.") end
+    chooser.raid:SetText(label or "Choose Raid")
+    local custom=chooser.choice=="custom"
+    chooser.customLabel:SetShown(custom);chooser.customName:SetShown(custom)
+    local canLoad=leader and not self.Client:Combat() and not (b and b.test)
+    chooser.open:SetEnabled(chooser.choice=="current" or (chooser.choice~=nil and canLoad))
+    chooser.help:SetText(canLoad and (custom and "Enter a name for the new raid." or "") or
+        "The group leader can create or load a raid outside combat once any assignment test has ended.")
+    u.assignmentLauncher.import:SetEnabled(self:CanImportRaidHelper())
+    f.importPlan:SetEnabled(self:CanImportWebsiteAssignments())
     local height=math.max(480,math.min(600,UIParent:GetHeight()-24));f:SetHeight(height);f.scroll:SetHeight(height-270)
     local showPrePull=editable and not f.practice and self.Client:InGroup()
     local footer=showPrePull and {f.save,f.announce,f.other,f.prePull} or {f.save,f.announce,f.other}
-    local footerWidth=205
+    local showReassign=showPrePull and leader and b~=nil and not b.test
+    if showReassign then footer[#footer+1]=f.reassign end
+    local footerWidth=showReassign and 164 or 205
     for index,control in ipairs(footer) do
         control:ClearAllPoints();control:SetPoint("TOPLEFT",20+(index-1)*(footerWidth+10),-height+42)
         control:SetWidth(footerWidth)
     end
     f.prePull:SetShown(showPrePull)
+    f.reassign:SetShown(showReassign)
+    f.reassign:SetEnabled(showReassign and self:CanReassignRaidJobs() and #self:ReassignOutgoingPlayers(b)>0)
     if u.prePullCheck and u.prePullCheck:IsShown() and not u.prePullCheck.fromMyAssignments and u.prePullCheck.scope~=scope then
         self:RefreshPrePullCheck()
     end
@@ -1427,7 +1460,7 @@ function A:RenderAssignments()
     f.summary:SetText(status)
     local showKicks=f.panel=="kicks" and scope~="raid"
     local showAutoFill=(f.panel=="cleanup" and scope~="raid") or (f.panel=="debuffs" and scope=="raid")
-    f.summary:SetWidth(showAutoFill and 570 or 716)
+    f.importPlan:SetShown(not f.practice);f.summary:SetWidth(f.practice and (showAutoFill and 570 or 716) or 414)
     f.configureKicks:SetShown(showKicks);f.assignKicks:SetShown(showKicks)
     local blessingMenu=f.blessingTargetsMenu
     if blessingMenu and blessingMenu:IsShown() then
@@ -1583,5 +1616,15 @@ function A:RenderAssignments()
 end
 function A:ShowAssignments()
     self:BuildUI();self:RefreshAssignments(true);self:CloseSettingsDropdown()
-    local chooser=self.ui.assignmentChooser;chooser:Show();self:RenderAssignments();self:FocusWindow(chooser)
+    local u=self.ui
+    u.assignmentChooser:Hide()
+    u.assignmentLauncher:Show();self:RenderAssignments();self:FocusWindow(u.assignmentLauncher)
+end
+function A:ShowAssignmentRaidPicker(fromRoster)
+    self:BuildUI();self:CloseSettingsDropdown()
+    local u=self.ui
+    local chooser=u.assignmentChooser
+    chooser.fromRoster=fromRoster==true;chooser.choice="custom";chooser.customName:SetText("")
+    u.assignmentLauncher:Hide()
+    chooser:Show();self:RenderAssignments();self:FocusWindow(chooser)
 end

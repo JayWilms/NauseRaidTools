@@ -13,6 +13,10 @@ local function clean(value,limit)
     if value~="" then return value end
 end
 
+local function websiteEventId(value)
+    return type(value)=="string" and #value<=16 and value:match("^[1-9]%d*$") or nil
+end
+
 local function tag(value)
     return (clean(value,40) or ""):lower()
 end
@@ -72,7 +76,7 @@ function A:CanImportRaidHelper()
         and not (assignments and assignments:IsShown() and assignments.practice)
 end
 
-function A:PreviewRaidHelper(input)
+function A:PreviewRaidHelper(input,websiteNames)
     if type(input)~="string" or #input>maxInput then return nil,"Paste a Raid-Helper JSON export up to 128 KiB." end
     local decoder=self.SoftRes and self.SoftRes.JSON
     if not decoder then return nil,"The bundled JSON reader is unavailable." end
@@ -86,7 +90,7 @@ function A:PreviewRaidHelper(input)
     if #entries>maxSignups then return nil,"The export contains more than 200 sign-ups." end
 
     local composition=entries==data.slots
-    local preview={title=clean(data.title or data.displayTitle,100) or "Raid-Helper roster",rows={}}
+    local preview={title=clean(data.title or data.displayTitle,100) or "Raid-Helper roster",eventId=websiteEventId(data.eventId),rows={}}
     local matches=self:RaidHelperMatches()
     local liveNames=liveCharacterNames(self)
     local nameCounts,idCounts={},{}
@@ -122,7 +126,7 @@ function A:PreviewRaidHelper(input)
         if row.id and idCounts[row.id]==1 then row.key="id:"..row.id end
         row.savedCharacters=row.key and savedCharacters(matches[row.key]) or {}
         local exact=not row.duplicateName and characterName(row.name)
-        row.character=row.savedCharacters[1] or (exact and liveNames[exact:lower()]) or nil
+        row.character=(websiteNames and not composition and exact) or row.savedCharacters[1] or (exact and liveNames[exact:lower()]) or nil
         if row.character then row.character=liveNames[row.character:lower()] or row.character end
         row.initialCharacter=row.character
     end
@@ -146,7 +150,7 @@ end
 
 function A:ApplyRaidHelperRoster(preview)
     if not self:CanImportRaidHelper() or not preview then return false,"Roster import is unavailable right now." end
-    local roster={title=preview.title,rows={},members={}}
+    local roster={title=preview.title,eventId=preview.eventId,rows={},members={}}
     local matches=self:RaidHelperMatches()
     local updates={}
     local count=0;for key in pairs(matches) do if type(key)=="string" and key:match("^id:") then count=count+1 end end
@@ -333,8 +337,17 @@ function A:RenderRaidHelperImport(message)
         return
     end
     f.groupSummary:Hide();f.compare:Show();f.scroll:Show();f.selection:Show()
-    local roster=f.preview or self.raidHelperRoster
+    local loaded=self.raidHelperRoster
+    local roster=f.preview or loaded
     local rows=roster and roster.rows or {}
+    local eligible=0
+    if loaded then
+        for _ in pairs(loaded.members) do eligible=eligible+1 end
+    end
+    f.loadedStatus:SetShown(loaded~=nil)
+    if loaded then
+        f.loadedStatus:SetText(string.format("Roster loaded  |  %d available",eligible))
+    end
     local summary
     if f.comparing then
         local report=self:CompareRaidHelperRoster()
@@ -345,7 +358,13 @@ function A:RenderRaidHelperImport(message)
     else
         local unmatched=0
         for _,row in ipairs(rows) do if not row.character then unmatched=unmatched+1 end end
-        summary=roster and (roster.title.."  |  "..#rows.." sign-ups  |  "..unmatched.." unmatched") or "Paste the JSON from the Raid-Helper event or Composition Tool."
+        if f.preview then
+            summary=string.format("Preview: %s  |  %d sign-ups  |  %d unmatched",roster.title,#rows,unmatched)
+        elseif loaded then
+            summary=string.format("%s  |  %d sign-ups  |  %d unmatched",loaded.title,#rows,unmatched)
+        else
+            summary="Paste a roster export, then click Preview JSON."
+        end
     end
     f.status:SetText(message or summary)
     f.content:SetHeight(math.max(1,#rows*27));self:RefreshScrollChrome(f.scroll)
@@ -368,7 +387,7 @@ function A:RenderRaidHelperImport(message)
         end
         f.selection:SetText(detail)
     else f.selection:SetText(selected and ("Match "..selected.name) or "Select a sign-up to match a character") end
-    f.inputScroll:SetShown(not f.comparing);f.previewButton:SetShown(not f.comparing)
+    f.inputLabel:SetShown(not f.comparing);f.inputPanel:SetShown(not f.comparing);f.previewButton:SetShown(not f.comparing)
     f.liveHelp:SetShown(f.comparing);f.liveSummary:SetShown(f.comparing);f.liveSummary:SetText(summary)
     f.status:SetShown(not f.comparing or message~=nil)
     f.compare:SetText(f.comparing and "Back to Import" or "Compare with Live Raid")
@@ -378,9 +397,38 @@ function A:RenderRaidHelperImport(message)
     f.match:SetText(selected and selected.key and "Remember Character" or "Use This Raid")
     f.match:SetShown(not f.comparing);f.match:SetEnabled(selected~=nil)
     f.matchHelp:SetShown(not f.comparing)
-    f.apply:SetShown(not f.comparing);f.apply:SetEnabled(f.preview~=nil)
+    local showOpenAssignments=not f.comparing and loaded~=nil and f.preview==nil
+    f.openAssignments:SetShown(showOpenAssignments)
+    f.apply:SetShown(not f.comparing and not showOpenAssignments);f.apply:SetEnabled(f.preview~=nil)
     f.reassign:SetShown(f.comparing);f.reassign:SetEnabled(self:CanReassignRaidJobs())
     f.useLive:SetShown(f.comparing);f.useLive:SetEnabled(liveSelection~=nil and liveSelection.suggested~=nil and self:CanImportRaidHelper())
+end
+
+local function createImportBox(addon,parent,text,x,y,width,height,emptyHint)
+    local panel=CreateFrame("Frame",nil,parent,"BackdropTemplate")
+    panel:SetPoint("TOPLEFT",x,y);panel:SetSize(width,height)
+    addon:StylePanel(panel)
+    panel:SetBackdropColor(.025,.028,.035,1)
+    panel:SetBackdropBorderColor(.4,.43,.47,1)
+    local scroll=addon:CreateScrollFrame(panel)
+    scroll:SetPoint("TOPLEFT",4,-4);scroll:SetSize(width-26,height-8)
+    local input=CreateFrame("EditBox",nil,scroll)
+    input:SetSize(width-26,height-8);input:SetMultiLine(true);input:SetFontObject("ChatFontNormal")
+    input:SetTextInsets(8,8,5,5);input:SetAutoFocus(false);input:SetMaxBytes(maxInput+1)
+    input:SetScript("OnEscapePressed",function(box) box:ClearFocus() end)
+    scroll:SetScrollChild(input)
+    local hint=text(scroll,emptyHint,11,8,-7,width-42)
+    hint:SetTextColor(.66,.68,.72)
+    local function update()
+        local focused=input:HasFocus()
+        panel:SetBackdropBorderColor(focused and .8 or .4,focused and .64 or .43,focused and .28 or .47,1)
+        hint:SetShown(not focused and input:GetText()=="")
+    end
+    input:HookScript("OnEditFocusGained",update)
+    input:HookScript("OnEditFocusLost",update)
+    input:HookScript("OnTextChanged",update)
+    update()
+    return panel,input
 end
 
 function A:BuildRaidHelperImportUI(u,window,text,button,edit)
@@ -395,22 +443,20 @@ function A:BuildRaidHelperImportUI(u,window,text,button,edit)
         if not A:CanImportRaidHelper() then return end
         A:CloseSettingsDropdown();f.currentGroup=false;f.scroll:SetVerticalScroll(0);A:RenderRaidHelperImport()
     end)
+    f.loadedStatus=text(f,"",12,409,-51,274)
+    f.loadedStatus:SetTextColor(.68,.92,.76)
+    f.loadedStatus:Hide()
     f.groupRefresh=button(f,"Refresh",548,-43,135,function() A:RefreshRoster();A:RenderRaidHelperImport() end)
     f.groupSummary=text(f,"",12,18,-85,650)
     f.groupHeadings={text(f,"Player",11,18,-116,330),text(f,"Group",11,363,-116,100),text(f,"Status",11,478,-116,170)}
-    local inputScroll=self:CreateScrollFrame(f);f.inputScroll=inputScroll
-    inputScroll:SetPoint("TOPLEFT",18,-83);inputScroll:SetSize(664,68)
-    f.input=CreateFrame("EditBox",nil,inputScroll)
-    f.input:SetSize(656,64);f.input:SetMultiLine(true);f.input:SetFontObject("ChatFontNormal");f.input:SetTextInsets(6,6,2,2)
-    f.input:SetAutoFocus(false);f.input:SetMaxBytes(maxInput+1)
-    f.input:SetScript("OnEscapePressed",function(box) box:ClearFocus() end)
+    f.inputLabel=text(f,"Roster JSON",11,18,-73,650)
+    f.inputPanel,f.input=createImportBox(self,f,text,18,-91,664,59,"Click here and paste your roster export (Ctrl+V)")
     f.input:SetScript("OnTextChanged",function(_,userInput)
         if userInput and f.preview then
             A:CloseSettingsDropdown();f.preview=nil;f.selected=nil
             A:RenderRaidHelperImport("Preview the updated JSON before using it.")
         end
     end)
-    inputScroll:SetScrollChild(f.input)
     f.previewButton=button(f,"Preview JSON",18,-160,135,function()
         A:CloseSettingsDropdown();A:RefreshRoster()
         local preview,err=A:PreviewRaidHelper(f.input:GetText())
@@ -539,6 +585,13 @@ function A:BuildRaidHelperImportUI(u,window,text,button,edit)
         end
         A:ShowRaidJobReassignments(outgoing,preferred)
     end)
+    f.openAssignments=button(f,"Open Assignments",493,-494,190,function()
+        if not A.raidHelperRoster or f.preview or f.comparing or f.currentGroup then return end
+        f:Hide()
+        A:OpenSimpleAssignmentsBoard(false)
+    end)
+    self:StyleActionButton(f.openAssignments,"primary")
+    f.openAssignments:Hide()
     f.apply=button(f,"Use Roster",540,-494,143,function()
         A:CloseSettingsDropdown()
         local ok,err=A:ApplyRaidHelperRoster(f.preview)
@@ -549,7 +602,241 @@ function A:BuildRaidHelperImportUI(u,window,text,button,edit)
         end
         A:RenderRaidHelperImport(err)
     end)
-    f.importControls={f.inputScroll,f.previewButton,f.status,f.liveHelp,f.liveSummary,f.compare,
-        f.selection,f.matchHelp,f.character,f.saved,f.match,f.useLive,f.reassign,f.apply}
+    f.importControls={f.loadedStatus,f.inputLabel,f.inputPanel,f.previewButton,f.status,f.liveHelp,f.liveSummary,f.compare,
+        f.selection,f.matchHelp,f.character,f.saved,f.match,f.useLive,f.reassign,f.apply,f.openAssignments}
 
+end
+
+function A:BuildAssignmentRosterSetup(u,window,text,button,edit)
+    local f=window("NauseRaidToolsAssignmentRosterSetup","Import Roster",705,510,true)
+    u.assignmentRosterSetup=f
+    f.label=text(f,"Roster JSON",12,18,-51,665)
+    f.inputPanel,f.input=createImportBox(self,f,text,18,-78,664,126,"Paste the text from Copy roster for NRT (Ctrl+V)")
+    f.status=text(f,"",11,18,-221,665);f.status:SetHeight(38);f.status:SetWordWrap(true)
+    f.summary=text(f,"",12,18,-51,665)
+    local headings={text(f,"SIGNUP",10,24,-82,222),text(f,"CHARACTER",10,250,-82,212),text(f,"STATUS",10,474,-82,201)}
+    local scroll=self:CreateScrollFrame(f);scroll:SetPoint("TOPLEFT",18,-104);scroll:SetSize(650,240)
+    local content=CreateFrame("Frame",nil,scroll);content:SetSize(650,1);scroll:SetScrollChild(content)
+    local entries={}
+    f.characterLabel=text(f,"",11,18,-359,665);f.characterLabel:SetMaxLines(1)
+    f.character=edit(f,18,-382,440,"");f.character:SetMaxLetters(100)
+    local function selectCharacter(index)
+        f.selected=index
+        f.character:SetText(A:FullDisplayName(f.preview.rows[index].character))
+        f.render()
+        f.character:SetFocus()
+    end
+    local function match()
+        local ok,err=A:MatchRaidHelperSignup(f.preview,f.selected,f.character:GetText())
+        if ok then f.character:ClearFocus() end
+        f.render(err)
+    end
+    f.match=button(f,"Match Character",468,-382,214,match)
+    f.character:SetScript("OnEnterPressed",match)
+    f.import=button(f,"Import Roster",480,-463,202,function()
+        A:RefreshRoster()
+        local preview,err=A:PreviewRaidHelper(f.input:GetText(),true)
+        if preview then
+            f.preview=preview;f.selected=nil;f.input:ClearFocus();scroll:SetVerticalScroll(0)
+        end
+        f.render(err)
+    end)
+    self:StyleActionButton(f.import,"primary")
+    local function continueSetup(importPlan)
+        local ok,err=A:ApplyRaidHelperRoster(f.preview)
+        if not ok then f.render(err);return end
+        f:Hide()
+        if importPlan then A:ShowWebsiteAssignmentsImport(true)
+        else A:ShowAssignmentRaidPicker(true) end
+    end
+    f.choose=button(f,"Choose Raid",290,-463,180,function() continueSetup(false) end)
+    f.importPlan=button(f,"Import Assignments",480,-463,202,function() continueSetup(true) end)
+    self:StyleActionButton(f.importPlan,"primary")
+    button(f,"Back",18,-463,110,function()
+        if f.preview then
+            f.preview=nil;f.selected=nil;f.render()
+        else
+            f:Hide();A:ShowAssignments()
+        end
+    end)
+    f.render=function(message)
+        local review=f.preview~=nil
+        for _,control in ipairs({f.label,f.inputPanel,f.import}) do control:SetShown(not review) end
+        for _,control in ipairs({f.summary,scroll,f.choose,f.importPlan}) do control:SetShown(review) end
+        for _,heading in ipairs(headings) do heading:SetShown(review) end
+        f.importPlan:SetEnabled(review and A:CanImportWebsiteAssignments())
+        local selected=review and f.preview.rows[f.selected or 0]
+        f.characterLabel:SetShown(not not selected)
+        f.character:SetShown(not not selected);f.match:SetShown(not not selected)
+        if selected then f.characterLabel:SetText("Full character name for "..selected.name) end
+        f.status:ClearAllPoints();f.status:SetPoint("TOPLEFT",18,review and -421 or -221)
+        f.status:SetText(message or "")
+        if not review then return end
+
+        local nameCounts={}
+        for _,row in ipairs(f.preview.rows) do
+            if row.character then
+                local key=row.character:lower()
+                nameCounts[key]=(nameCounts[key] or 0)+1
+            end
+        end
+        local ordered,needsCheck={},0
+        for index,row in ipairs(f.preview.rows) do
+            local issue=not row.character and "Needs character name"
+                or nameCounts[row.character:lower()]>1 and "Duplicate character"
+            if issue then needsCheck=needsCheck+1 end
+            ordered[#ordered+1]={index=index,row=row,issue=issue}
+        end
+        table.sort(ordered,function(first,second)
+            if (not first.issue)~=(not second.issue) then return not not first.issue end
+            return first.index<second.index
+        end)
+        f.summary:SetText(string.format("%s  |  %d matched  |  %d need checking",f.preview.title,#ordered-needsCheck,needsCheck))
+        for index,entry in ipairs(ordered) do
+            local line=entries[index]
+            if not line then
+                line=button(content,"",0,-(index-1)*26,650,function(clicked) selectCharacter(clicked.signupIndex) end)
+                line.name=text(line,"",11,6,-6,216);line.name:SetMaxLines(1)
+                line.character=text(line,"",11,232,-6,212);line.character:SetMaxLines(1)
+                line.status=text(line,"",11,456,-6,188);line.status:SetMaxLines(1)
+                entries[index]=line
+            end
+            line.signupIndex=entry.index
+            line.name:SetText(entry.row.name)
+            line.character:SetText(A:FullDisplayName(entry.row.character))
+            line.status:SetText(entry.issue or "Matched")
+            line.status:SetTextColor(entry.issue and 1 or .35,entry.issue and .42 or .85,entry.issue and .42 or .50)
+            A:SetSelectedButton(line,entry.index==f.selected)
+            line:Show()
+        end
+        for index=#ordered+1,#entries do entries[index]:Hide() end
+        content:SetHeight(math.max(1,#ordered*26));A:RefreshScrollChrome(scroll)
+    end
+end
+
+function A:ShowAssignmentRosterSetup(resume)
+    if not self:CanImportRaidHelper() then return end
+    local u=self.ui
+    if not u.assignmentRosterSetup then u.buildAssignmentRosterSetup();u.buildAssignmentRosterSetup=nil end
+    local f=u.assignmentRosterSetup
+    if not resume then f.preview=nil;f.selected=nil;f.input:SetText("") end
+    f.render();f:Show();self:FocusWindow(f)
+end
+
+function A:CanImportWebsiteAssignments()
+    return self:CanImportRaidHelper() and self:AssignmentLeader()==self.me
+end
+
+function A:PreviewWebsiteAssignments(input)
+    if not self:CanImportWebsiteAssignments() then return nil,"The raid leader can import a plan outside combat." end
+    if type(input)~="string" or #input>maxInput then return nil,"Paste an assignment export up to 128 KiB." end
+    local decoder=self.SoftRes and self.SoftRes.JSON
+    if not decoder then return nil,"The bundled JSON reader is unavailable." end
+    local ok,data=pcall(decoder.decode,input,{maxDepth=16,largeIntegersAsStrings=true})
+    if not ok or type(data)~="table" or data.format~="nrt-assignments-v1" or type(data.plan)~="table" then
+        return nil,"Copy the assignments export from the Nause website."
+    end
+    local plan=data.plan
+    if plan.test or type(plan.rows)~="table" or #plan.rows==0 or type(plan.kickTargets)~="table" then
+        return nil,"The export does not contain a raid assignment plan."
+    end
+    -- JSON object keys arrive as strings. The assignment board uses numeric raid markers.
+    local kickTargets={}
+    for scope,targets in pairs(plan.kickTargets) do
+        if type(targets)~="table" then return nil,"The export has invalid interrupt targets." end
+        kickTargets[scope]={}
+        for marker,settings in pairs(targets) do
+            local index=type(marker)=="string" and marker:match("^[1-8]$") and tonumber(marker)
+            if not index then return nil,"The export has invalid interrupt targets." end
+            kickTargets[scope][index]=settings
+        end
+    end
+    plan.kickTargets=kickTargets
+    plan=self:CleanAssignmentPlan(plan)
+    if not plan then return nil,"The export has invalid assignment rows or exceeds the addon limits." end
+    local live=liveCharacterNames(self)
+    local open=0
+    for _,row in ipairs(plan.rows) do
+        for _,field in ipairs({"player","backup","targetPlayer"}) do
+            if row[field]~="" then
+                local name=characterName(row[field])
+                if not name then return nil,"An assignment needs a full Forever character name." end
+                row[field]=live[name:lower()] or name
+            end
+        end
+        if not row.removed and row.player=="" then open=open+1 end
+    end
+    plan=self:CleanAssignmentPlan(plan)
+    if not plan then return nil,"A character appears in conflicting assignments." end
+    local board=self:AssignmentBoard()
+    if not board or board.owner~=self.me or board.test then return nil,"Open a raid assignment plan before importing." end
+    return {plan=plan,board=board,epoch=board.epoch,revision=board.revision,open=open,eventId=websiteEventId(data.eventId)}
+end
+
+function A:ApplyWebsiteAssignments(draft)
+    if not draft or not self:CanImportWebsiteAssignments() then return false,"The raid leader can import a plan outside combat." end
+    local board=self:AssignmentBoard()
+    if not board or board~=draft.board or board.epoch~=draft.epoch or board.revision~=draft.revision then
+        return false,"The active plan changed. Preview the import again."
+    end
+    if not self:CommitAssignmentPlan(draft.plan) then return false,"The assignment plan could not be imported." end
+    return true
+end
+
+function A:BuildWebsiteAssignmentsImport(u,window,text,button)
+    local f=window("NauseRaidToolsWebsiteAssignmentsImport","Import Assignments",700,398,true)
+    u.websiteAssignmentImport=f
+    text(f,"Assignment plan JSON",12,18,-49,665)
+    f.inputPanel,f.input=createImportBox(self,f,text,18,-76,664,113,"Paste the text from Copy assignments for NRT (Ctrl+V)")
+    f.status=text(f,"",12,18,-239,665);f.status:SetHeight(38);f.status:SetWordWrap(true)
+    f.warning=text(f,"",11,18,-279,665);f.warning:SetHeight(32);f.warning:SetWordWrap(true)
+    f.warning:SetTextColor(1,.65,.32)
+    text(f,"Opening this plan replaces the active assignments.",11,18,-321,665)
+    button(f,"Import Assignments",18,-200,155,function()
+        f.input:ClearFocus();A:RefreshRoster()
+        local draft,err=A:PreviewWebsiteAssignments(f.input:GetText())
+        f.draft=draft
+        f.apply:SetEnabled(draft~=nil)
+        f.status:SetText(err or string.format("%s  |  %d bosses  |  %d jobs  |  %d open",
+            draft.plan.raidName,#draft.plan.encounters,#draft.plan.rows,draft.open))
+        local roster=f.fromRoster and A.raidHelperRoster
+        local warning
+        if draft and roster then
+            if draft.eventId and roster.eventId then
+                if draft.eventId~=roster.eventId then warning="This plan is for a different event than the loaded roster." end
+            elseif draft.plan.raidName~=roster.title then
+                warning="This plan name differs from the loaded roster. Check that it is the right raid."
+            end
+        end
+        f.warning:SetText(warning or "")
+    end)
+    f.apply=button(f,"Open Assignments",480,-350,202,function()
+        local ok,err=A:ApplyWebsiteAssignments(f.draft)
+        if not ok then f.status:SetText(err);return end
+        f:Hide();u.assignmentChooser:Hide();A:OpenSimpleAssignmentsBoard(false)
+        A:Print("Website assignment plan loaded.")
+    end)
+    self:StyleActionButton(f.apply,"primary")
+    button(f,"Back",18,-350,110,function()
+        f:Hide()
+        if f.fromRoster then A:ShowAssignmentRosterSetup(true) end
+    end)
+    f.input:SetScript("OnTextChanged",function()
+        f.draft=nil;f.apply:SetEnabled(false);f.status:SetText("");f.warning:SetText("")
+    end)
+    f:HookScript("OnHide",function()
+        f.draft=nil;f.input:ClearFocus();f.input:SetText("");f.apply:SetEnabled(false);f.status:SetText("");f.warning:SetText("")
+    end)
+    f.apply:SetEnabled(false)
+end
+
+function A:ShowWebsiteAssignmentsImport(fromRoster)
+    if not self:CanImportWebsiteAssignments() then return end
+    local u=self.ui
+    if not u.websiteAssignmentImport then
+        u.buildWebsiteAssignmentsImport();u.buildWebsiteAssignmentsImport=nil
+    end
+    local f=u.websiteAssignmentImport
+    f.fromRoster=fromRoster==true
+    f:Show();self:FocusWindow(f)
 end
