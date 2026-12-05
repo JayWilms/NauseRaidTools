@@ -4,6 +4,33 @@ S.version = (NauseRaidTools and NauseRaidTools.version) or "bundled"
 S.maxPlayers, S.maxReserves = 40, 6
 local function integer(n, lo, hi) return type(n)=="number" and n==math.floor(n) and n>=lo and n<=hi end
 S.Integer = integer
+function S:ReservationLimit(session, player)
+    local policy = session.roleBonuses
+    local role = policy and policy.players[player]
+    return session.limit + (role and policy[role] or 0)
+end
+function S:ReservationSummary(session)
+    local text = session.limit .. " reserves per player"
+    local policy = session.roleBonuses
+    if policy and policy.TANK then text = text .. " | Selected tanks: " .. (session.limit + policy.TANK) end
+    if policy and policy.HEALER then text = text .. " | Selected healers: " .. (session.limit + policy.HEALER) end
+    return text
+end
+function S:ValidRoleBonuses(session)
+    local policy = session.roleBonuses
+    if policy == nil then return true end
+    if type(policy) ~= "table" or type(policy.players) ~= "table" then return false end
+    for _, role in ipairs({"TANK", "HEALER"}) do
+        if policy[role] ~= nil and not integer(policy[role], 1, self.maxReserves - session.limit) then return false end
+    end
+    local count = 0
+    for player, role in pairs(policy.players) do
+        count = count + 1
+        if count > self.maxPlayers or type(player) ~= "string" or #player > 100
+            or (role ~= "TANK" and role ~= "HEALER") or not policy[role] then return false end
+    end
+    return true
+end
 function S:Items(items, limit)
     if type(items)~="table" or #items>limit then return nil,"Reservation limit exceeded." end
     local result,count={},0
@@ -21,7 +48,7 @@ function S:New(owner, id, limit)
 end
 function S:Reserve(session, player, items, source)
     if session.locked then return false,"Reservations are locked." end
-    local clean,why=self:Items(items,session.limit)
+    local clean,why=self:Items(items,self:ReservationLimit(session,player))
     if not clean then return false,why end
     if not session.reserves[player] then
         local n=0;for _ in pairs(session.reserves) do n=n+1 end

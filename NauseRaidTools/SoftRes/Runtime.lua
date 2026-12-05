@@ -80,7 +80,7 @@ function S:AnnounceSession()
     if #instances>1 then content=content.." +"..(#instances-1).." more" end
     local host=A:DisplayName(session.owner or A.me)
     local channel=A.Client:InRaid() and "RAID" or "PARTY"
-    self:Announce("SoftRes: "..content.." | "..session.limit.." reserves per player | Reservations "..(session.locked and "LOCKED." or "OPEN."),channel)
+    self:Announce("SoftRes: "..content.." | "..self:ReservationSummary(session).." | Reservations "..(session.locked and "LOCKED." or "OPEN."),channel)
     if session.locked then
         self:Announce("Reservations are locked. Whisper "..host.." !mysr to check your confirmed reserves.",channel)
     else
@@ -97,7 +97,7 @@ function S:MissingReservations()
         for _,award in ipairs(session.history or {}) do
             if award.winner==name and award.consumed then used=used+1 end
         end
-        local missing=math.max(0,session.limit-used)
+        local missing=math.max(0,self:ReservationLimit(session,name)-used)
         if missing>0 then rows[#rows+1]={name=name,missing=missing} end
     end
     table.sort(rows,function(a,b) return a.name<b.name end)
@@ -161,10 +161,11 @@ function S:ValidSnapshot(s)
         if type(h)~="table" or type(h.winner)~="string" or #h.winner>100 or not self.Integer(h.item,1,2147483647) or not self.Integer(h.roll,1,100) or (h.tier~="SR" and h.tier~="MS" and h.tier~="OS") then return false end
     end
     if s.raidName~=nil and (type(s.raidName)~="string" or #s.raidName>200) then return false end
+    if not self:ValidRoleBonuses(s) then return false end
     local count=0
     for name,items in pairs(s.reserves) do
         count=count+1
-        if count>40 or type(name)~="string" or #name>100 or not self:Items(items,s.limit) then return false end
+        if count>40 or type(name)~="string" or #name>100 or not self:Items(items,self:ReservationLimit(s,name)) then return false end
     end
     if s.round then
         local r=s.round
@@ -299,16 +300,30 @@ frame:SetScript("OnEvent",function(_,event,message)
     elseif event=="LOOT_OPENED" and S.session and type(GetNumLootItems)=="function" and type(GetLootSlotLink)=="function" then
         for i=1,GetNumLootItems() do
             local link=GetLootSlotLink(i);local id=link and tonumber(link:match("item:(%d+)"))
-            if id then local names=S:Reservers(id);if #names>0 then S:Print(link.." — reserved by "..table.concat(A.DisplayNames and A:DisplayNames(names) or names,", ")) end end
+            if id then
+                local names, counts = S:Reservers(id)
+                for index, name in ipairs(names) do
+                    local count = counts[name]
+                    names[index] = S:DisplayPlayerName(name) .. (count > 1 and (" x" .. count) or "")
+                end
+                if #names > 0 then S:Print(link .. " — reserved by " .. table.concat(names, ", ")) end
+            end
         end
     end
 end)
 function S:Reservers(id)
-    local names={}
-    for name,ids in pairs(self.session and self.session.reserves or {}) do
-        local n=0;for _,item in ipairs(ids) do if item==id then n=n+1 end end
-        if n>0 then names[#names+1]=name..(n>1 and " x"..n or "") end
+    local names, counts = {}, {}
+    for name, items in pairs(self.session and self.session.reserves or {}) do
+        local count = 0
+        for _, itemID in ipairs(items) do
+            if itemID == id then count = count + 1 end
+        end
+        if count > 0 then
+            names[#names + 1] = name
+            counts[name] = count
+        end
     end
-    table.sort(names);return names
+    table.sort(names)
+    return names, counts
 end
 

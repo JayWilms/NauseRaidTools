@@ -15,7 +15,7 @@ function S:ScopeAllows(session,id)
 end
 local reserve=S.Reserve
 function S:Reserve(session,player,items,source)
-    local clean,why=self:Items(items,session.limit);if not clean then return false,why end
+    local clean,why=self:Items(items,self:ReservationLimit(session,player));if not clean then return false,why end
     for _,id in ipairs(clean) do if not self:ScopeAllows(session,id) then return false,"Item "..id.." has no known source in this run's selected instances." end end
     return reserve(self,session,player,items,source)
 end
@@ -40,6 +40,7 @@ local new=S.New
 function S:New(owner,id,limit)
     local s,why=new(self,owner,id,limit)
     if s and self.pendingInstances then s.selectedInstances=A.Copy(self.pendingInstances) end
+    if s and self.pendingRoleBonuses then s.roleBonuses=A.Copy(self.pendingRoleBonuses) end
     return s,why
 end
 local valid=S.ValidSnapshot
@@ -76,22 +77,118 @@ function S:ShowBrowser(...)
     if self.session and self.session.selectedInstances and not self.session.selectedInstances[self.browserInstance] then self.browserInstance=nil end
     show(self,...)
 end
+local maxSetupInstances = 50
+local setupRowHeight = 34
+local bonusRoles = {{"TANK", "Tanks"}, {"HEALER", "Healers"}}
+
+function S:SetupBonusRole(name)
+    local override = self.setupRoleOverrides[name]
+    if override ~= nil then return override end
+    return A:AssignmentMemberInfo(name, false).role
+end
+
+function S:SetupRoleBonuses(limit)
+    local maxBonus = self.maxReserves - limit
+    if maxBonus < 1 then return end
+    local policy = {players = {}}
+    for _, entry in ipairs(bonusRoles) do
+        local role = entry[1]
+        local control = self.setup.bonus[role]
+        if control.check:GetChecked() then policy[role] = math.min(control.amount, maxBonus) end
+    end
+    if not policy.TANK and not policy.HEALER then return end
+    for name in pairs(A.roster or {}) do
+        local role = self:SetupBonusRole(name)
+        if role and policy[role] then policy.players[name] = role end
+    end
+    return policy
+end
+
+function S:OpenSetupBonusMenu(role)
+    local control = self.setup.bonus[role]
+    local limit = tonumber(self.setup.limit:GetText())
+    if not self.Integer(limit, 1, self.maxReserves - 1) then return false end
+    local choices = {}
+    for i = 1, self.maxReserves - limit do choices[i] = {"+" .. i, i} end
+    self:SelectMenu(control.dropdown, choices, function(amount)
+        control.amount = amount
+        self:RenderSetupRoleBonuses()
+    end)
+    return true
+end
+
+function S:ReviewSetupBonusRole(role)
+    local names, choices = {}, {}
+    for name in pairs(A.roster or {}) do names[#names + 1] = name end
+    table.sort(names)
+    if #names == 0 then return false, "No players are in the raid roster yet." end
+    for _, name in ipairs(names) do
+        local selected = self:SetupBonusRole(name) == role
+        choices[#choices + 1] = {(selected and "[x] " or "[ ] ") .. self:DisplayPlayerName(name), name}
+    end
+    self:SelectMenu(self.setup.bonus[role].review, choices, function(name)
+        self.setupRoleOverrides[name] = self:SetupBonusRole(name) ~= role and role or false
+        self:RenderSetupRoleBonuses()
+    end)
+    return true
+end
+
+function S:RenderSetupRoleBonuses()
+    local f = self.setup
+    local limit = tonumber(f.limit:GetText())
+    local canAdd = self.Integer(limit, 1, self.maxReserves - 1)
+    local policy = canAdd and self:SetupRoleBonuses(limit)
+    local counts = {TANK = 0, HEALER = 0}
+    for _, role in pairs(policy and policy.players or {}) do counts[role] = counts[role] + 1 end
+    for _, entry in ipairs(bonusRoles) do
+        local role = entry[1]
+        local control = f.bonus[role]
+        local enabled = canAdd and control.check:GetChecked() and true or false
+        control.check:SetEnabled(canAdd)
+        control.dropdown:SetEnabled(enabled)
+        control.dropdown:SetText("+" .. (canAdd and math.min(control.amount, self.maxReserves - limit) or control.amount))
+        control.review:SetEnabled(enabled)
+        control.review:SetText(enabled and ("Review players (" .. counts[role] .. ")") or "Review players")
+    end
+end
+
+function S:SetupSelectedInstances()
+    local selected = {}
+    for _, raid in ipairs(self.setupRows or {}) do
+        if raid then selected[raid] = true end
+    end
+    return selected
+end
+
+function S:ValidateSetupInstances()
+    local rows = self.setupRows or {}
+    if #rows == 0 or (#rows == 1 and not rows[1]) then
+        return nil, "Select at least one dungeon or raid."
+    end
+    if #rows > maxSetupInstances then return nil, "Select at most 50 instances." end
+    for _, raid in ipairs(rows) do
+        if not raid then return nil, "Choose a dungeon or raid for the empty row, or remove it." end
+        if not self.setupKnown[raid] then return nil, "Refresh the list and replace unavailable dungeons or raids." end
+    end
+    return self:SetupSelectedInstances()
+end
+
 local choose=S.ChooseRun
 function S:ConfirmPugSetup()
     local ok,why=self:CanChooseRun();if not ok then return false,why end
-    local selected=self.setupSelection or {};local n=0
-    for name in pairs(selected) do if not self.setupKnown[name] then return false,"Refresh the instance list." end;n=n+1 end
-    if n<1 then return false,"Select at least one dungeon or raid." end
-    if n>50 then return false,"Select at most 50 instances." end
+    local selected, message = self:ValidateSetupInstances()
+    if not selected then return false, message end
     local limit=tonumber(self.setup.limit:GetText())
     if not self.Integer(limit,1,6) then return false,"Choose 1–6 shared reserves per player." end
     self.pendingInstances=selected
+    self.pendingRoleBonuses = self:SetupRoleBonuses(limit)
     local worked,started,message=pcall(choose,self,"SoftRes Run",limit)
     self.pendingInstances=nil
+    self.pendingRoleBonuses=nil
     if not worked then self:Print("SoftRes setup could not complete; inspect the active session before retrying.");return false end
     if not started then return false,message end
     self.popupSessions=self.popupSessions or {};self.popupSessions[self.session.id]=true
-    self.setup:Hide();self:Print("SoftRes Run started. "..limit.." shared reserves per player across "..n.." selected instances.")
+    self.setup:Hide();self:Print("SoftRes Run started. "..limit.." shared reserves per player across "..#self.setupRows.." selected instances.")
     return true
 end
 local levelFilters={{"All level ranges","all"},{"Levels 10-19",10},{"Levels 20-29",20},{"Levels 30-39",30},{"Levels 40-49",40},{"Levels 50-59",50},{"Levels 60+",60},{"Level unavailable","unknown"}}
@@ -186,27 +283,86 @@ function S:FilteredSetupInstances()
     end
     return rows
 end
-function S:OpenSetupInstanceMenu()
-    local f=self.setup;local choices={}
-    for _,name in ipairs(self:FilteredSetupInstances()) do choices[#choices+1]={((self.setupSelection or {})[name] and "[x] " or "[ ] ")..self:SetupInstanceLabel(name),name} end
-    if #choices==0 then return false,"No dungeons/raids match this level range. Choose another range or Refresh." end
-    if not A.ui then A:BuildUI() end
-    A:OpenSettingsDropdown(f.instance,choices,function(name)
-        if S.setupKnown[name] then S.setupSelection[name]=not S.setupSelection[name] or nil;S:RenderPugSetup() end
-    end,575)
+function S:OpenSetupInstanceMenu(index)
+    local selected = self:SetupSelectedInstances()
+    local current = self.setupRows[index]
+    local choices = {}
+    for _, raid in ipairs(self:FilteredSetupInstances()) do
+        if raid == current or not selected[raid] then
+            choices[#choices + 1] = {self:SetupInstanceLabel(raid), raid}
+        end
+    end
+    if #choices == 0 then return false, "No dungeons or raids are available in this level range." end
+    local dropdown = self.setup.raidControls[index].dropdown
+    self:SelectMenu(dropdown, choices, function(raid)
+        if not self.setupKnown[raid] then return end
+        self.setupRows[index] = raid
+        self:RenderPugSetup()
+    end)
     return true
 end
+
+function S:AddSetupRaid()
+    local f = self.setup
+    local index = #self.setupRows + 1
+    self.setupRows[index] = false
+    self:RenderPugSetup()
+    f.raidScroll:SetVerticalScroll(math.max(0, index * setupRowHeight - f.raidScroll:GetHeight()))
+    return self:OpenSetupInstanceMenu(index)
+end
+
+function S:RemoveSetupRaid(index)
+    table.remove(self.setupRows, index)
+    if #self.setupRows == 0 then self.setupRows[1] = false end
+    self:RenderPugSetup()
+    return true
+end
+
 function S:RenderPugSetup()
     local f=self.setup;if not f then return end
-    local rows=self:FilteredSetupInstances();local selected={}
-    for _,name in ipairs(self.setupInstances or {}) do if (self.setupSelection or {})[name] then selected[#selected+1]=self:SetupInstanceLabel(name) end end
+    local rows = self:FilteredSetupInstances()
+    local selected = self:SetupSelectedInstances()
+    local available, matching = false, {}
+    for _, raid in ipairs(rows) do
+        matching[raid] = true
+        if not selected[raid] then available = true end
+    end
     local filterName="All level ranges";for _,row in ipairs(levelFilters) do if row[2]==(self.setupLevelFilter or "all") then filterName=row[1] end end
-    f.levelRange:SetText(filterName);f.instance:SetText(#rows==0 and "No matching dungeons/raids" or "Choose dungeons / raids")
-    f.instance:SetEnabled(#rows>0);f.clear:SetEnabled(next(self.setupSelection or {})~=nil)
-    f.status:SetText(#(self.setupInstances or {})==0 and "Loot catalogue unavailable. Enable AtlasLoot Forever with Dungeons and Raids, or ItemDB, then Refresh." or (#selected.." selected · "..#rows.." matching dungeons/raids · Listed by level"))
-    f.selected:SetText(#selected>0 and table.concat(selected,"\n") or "Nothing selected. Choose a level range, then add a dungeon or raid above.")
-    f.selectedContent:SetHeight(math.max(110,f.selected:GetStringHeight()+8));f.selectedScroll:SetVerticalScroll(math.min(f.selectedScroll:GetVerticalScroll(),math.max(0,f.selectedContent:GetHeight()-f.selectedScroll:GetHeight())))
-    if A.RefreshScrollChrome then A:RefreshScrollChrome(f.selectedScroll) end
+    f.levelRange:SetText(filterName)
+    local selectedCount = 0
+    for index, raid in ipairs(self.setupRows) do
+        local controls = f.raidControls[index]
+        if not controls then
+            local offset = -(index - 1) * setupRowHeight
+            controls = {
+                dropdown = self:UIDropdownButton(f.raidContent, "", 0, offset, 414, function()
+                    return self:OpenSetupInstanceMenu(index)
+                end),
+                remove = self:UIButton(f.raidContent, "Remove raid", 424, offset, 126, function()
+                    return self:RemoveSetupRaid(index)
+                end),
+            }
+            f.raidControls[index] = controls
+        end
+        if raid then selectedCount = selectedCount + 1 end
+        controls.dropdown:SetText(raid and self:SetupInstanceLabel(raid) or "Choose a dungeon / raid")
+        controls.dropdown:SetEnabled(available or matching[raid] == true)
+        controls.remove:SetEnabled(raid ~= false or #self.setupRows > 1)
+        controls.dropdown:Show()
+        controls.remove:Show()
+    end
+    for index = #self.setupRows + 1, #f.raidControls do
+        f.raidControls[index].dropdown:Hide()
+        f.raidControls[index].remove:Hide()
+    end
+    f.addRaid:SetEnabled(available and selectedCount == #self.setupRows and selectedCount < maxSetupInstances)
+    f.status:SetText(#(self.setupInstances or {})==0 and "Loot catalogue unavailable. Enable AtlasLoot Forever with Dungeons and Raids, or ItemDB, then Refresh." or (selectedCount.." selected · "..#rows.." matching dungeons/raids · Listed by level"))
+    local height = #self.setupRows * setupRowHeight
+    f.raidContent:SetHeight(height)
+    local range = math.max(0, height - f.raidScroll:GetHeight())
+    local offset = math.min(f.raidScroll:GetVerticalScroll(), range)
+    f.raidScroll:SetVerticalScroll(offset)
+    if A.RefreshScrollChrome then A:RefreshScrollChrome(f.raidScroll, range, offset) end
 end
 function S:ShowPugSetup(limit)
     local ok,why=self:CanChooseRun();if not ok then self:Print(why);return false,why end
@@ -226,20 +382,52 @@ function S:ShowPugSetup(limit)
         f.levelRange=self:UIDropdownButton(f,"",20,-122,575,function()
             S:SelectMenu(f.levelRange,levelFilters,function(value) S.setupLevelFilter=value;S:RenderPugSetup() end);return true
         end)
-        label(-164):SetText("Dungeon / raid — select again to add or remove")
-        f.instance=self:UIDropdownButton(f,"",20,-184,575,function() return S:OpenSetupInstanceMenu() end)
-        label(-224):SetText("Selected content")
-        f.selectedScroll=self:CreateUIFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate");f.selectedScroll:SetPoint("TOPLEFT",20,-244);f.selectedScroll:SetSize(550,122)
-        f.selectedContent=self:CreateUIFrame("Frame",nil,f.selectedScroll);f.selectedContent:SetSize(530,122);f.selectedScroll:SetScrollChild(f.selectedContent)
-        f.selected=self:UILabel(f.selectedContent,"",0,0,525);self:SetTextRole(f.selected,"body")
-        button("Refresh",20,-377,165,function() S:RefreshPugSetup();return true end)
-        f.clear=button("Clear selected",195,-377,165,function() S.setupSelection={};return true end)
+        label(-164):SetText("Dungeons and raids")
+        f.raidScroll = self:CreateUIFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+        f.raidScroll:SetPoint("TOPLEFT", 20, -195)
+        f.raidScroll:SetSize(550, 201)
+        f.raidContent = self:CreateUIFrame("Frame", nil, f.raidScroll)
+        f.raidContent:SetSize(550, setupRowHeight)
+        f.raidScroll:SetScrollChild(f.raidContent)
+        f.raidControls = {}
+        f.addRaid = self:UIButton(f, "Add raid", 321, -156, 134, function() return self:AddSetupRaid() end)
+        button("Refresh",465,-156,105,function() S:RefreshPugSetup();return true end)
+        f:HookScript("OnHide", function()
+            local menu = A.ui and A.ui.settingsDropdown
+            local owner = menu and menu.owner
+            if owner and (owner:GetParent() == f or owner:GetParent() == f.raidContent) then
+                A:CloseSettingsDropdown()
+            end
+        end)
         label(-421):SetText("Shared reserves per player (1-6):")
         f.limit=S:CreateUIFrame("EditBox",nil,f,"InputBoxTemplate");f.limit:SetSize(40,24);f.limit:SetPoint("TOPLEFT",360,-416);f.limit:SetAutoFocus(false);f.limit:SetNumeric(true);f.limit:SetMaxLetters(1)
-        f.confirm=button("Confirm and open reservations",20,-515,360,function() return S:ConfirmPugSetup() end)
-        f.cancel=button("Cancel",400,-515,195,function() f:Hide();return true end)
+        f.bonus = {}
+        for index, entry in ipairs(bonusRoles) do
+            local role, title = entry[1], entry[2]
+            local y = -451 - (index - 1) * 32
+            local check = self:CreateUIFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+            check:SetSize(24, 24)
+            check:SetPoint("TOPLEFT", 20, y)
+            self:UILabel(f, title, 49, y - 4, 76, false)
+            local dropdown = self:UIDropdownButton(f, "+1", 130, y, 75, function() return self:OpenSetupBonusMenu(role) end)
+            local review = self:UIButton(f, "Review players", 215, y, 165, function() return self:ReviewSetupBonusRole(role) end)
+            f.bonus[role] = {check = check, dropdown = dropdown, review = review, amount = 1}
+            check:SetScript("OnClick", function() S:RenderSetupRoleBonuses() end)
+        end
+        f.limit:SetScript("OnTextChanged", function() S:RenderSetupRoleBonuses() end)
+        f.confirm=button("Confirm and open reservations",20,-530,360,function() return S:ConfirmPugSetup() end)
+        f.cancel=button("Cancel",400,-530,195,function() f:Hide();return true end)
     end
-    self.setupSelection={};self.setupLevelFilter="all";self.setupPage=1;self.setup.limit:SetText(tostring(limit or 1))
+    self.setupRows = {false}
+    self.setupLevelFilter = "all"
+    self.setupRoleOverrides = {}
+    for _, control in pairs(self.setup.bonus) do
+        control.check:SetChecked(false)
+        control.amount = 1
+    end
+    self.setup.raidScroll:SetVerticalScroll(0)
+    self.setup.limit:SetText(tostring(limit or 1))
+    self:RenderSetupRoleBonuses()
     self:RefreshPugSetup();self.setup:Show()
     if self.runChooser then self.runChooser:Hide() end
     return true

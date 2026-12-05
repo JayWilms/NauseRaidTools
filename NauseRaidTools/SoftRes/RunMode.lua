@@ -122,7 +122,7 @@ function S:RefreshModeControls()
             for name in pairs(session.selectedInstances or {}) do content[#content+1]=name end;table.sort(content)
             u.raidSetupSummary:SetText("Active session | SoftRes"..(self.test and " test" or "")..
                 "\nHost: "..S:DisplayPlayerName(session.owner or A.leader or A.me).." | Reservations: "..(session.locked and "Locked" or "Open")..
-                " | "..tostring(session.limit).." reserves per player\n"..(#content>0 and table.concat(content,", ") or "Selected content: All loot"))
+                " | "..self:ReservationSummary(session).."\n"..(#content>0 and table.concat(content,", ") or "Selected content: All loot"))
         end
     end
     if u.runTypeStatus then u.runTypeStatus:SetText("Run type: "..(pug and "SoftRes Run — Soft Reserve > MS > OS" or (A.state and "Loot Council" or "choose when starting a session"))) end

@@ -2,11 +2,11 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current testing build: 0.12.0-alpha.125**, protocol 19. SoftRes is now bundled: one addon folder and one version number.
+**Current testing build: 0.12.0-alpha.126**, protocol 19. SoftRes is now bundled: one addon folder and one version number.
 
 ## Download and install
 
-[Download alpha.125](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-alpha.125-install.zip)
+[Download alpha.126](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-alpha.126-install.zip)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.

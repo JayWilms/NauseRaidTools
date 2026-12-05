@@ -84,7 +84,7 @@ function S:EditBrowserPick(id,index)
     if not session or session.locked then return false,"Reservations are locked or no run is active." end
     if self.browserSession~=session.id then self:ResetBrowserDraft() end
     if index then table.remove(self.browserDraft,index)
-    elseif #self.browserDraft>=session.limit then return false,"All reservation slots are filled. Remove a pick first."
+    elseif #self.browserDraft>=self:ReservationLimit(session,A.me) then return false,"All reservation slots are filled. Remove a pick first."
     else self.browserDraft[#self.browserDraft+1]=id end
     return true
 end
@@ -303,7 +303,7 @@ function S:RenderBrowser()
         local options=self:BrowserOptions();if #options==1 then self.browserInstance=options[1] end;self.browserSidebarDefaulted=true
     end
     local editable=session~=nil and not session.locked
-    local used,limit=#(self.browserDraft or {}),session and session.limit or 0
+    local used,limit=#(self.browserDraft or {}),session and self:ReservationLimit(session,A.me) or 0
     local remaining=math.max(0,limit-used)
     f.remaining:SetText(not session and "No active SoftRes session" or (session.locked and "Reservations are locked" or (used>limit and ("Remove "..(used-limit).." selections to fit this session") or (remaining>0 and ("You can reserve "..remaining.." more item"..(remaining==1 and "" or "s")) or "All reservation slots used"))))
     self:SetTextRole(f.remaining,session and session.locked and "attention" or "heading")

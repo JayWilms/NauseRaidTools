@@ -58,7 +58,7 @@ end
 function S:Render()
     local f=self.ui;if not f then return end
     local s=self.session
-    f.status:SetText(s and ("Host: "..self:DisplayPlayerName(s.owner).." | "..(s.locked and "LOCKED" or "OPEN").." | "..s.limit.." SR/player | revision "..s.revision) or "No SR session. Leader: New session. Raiders: Sync.")
+    f.status:SetText(s and ("Host: "..self:DisplayPlayerName(s.owner).." | "..(s.locked and "LOCKED" or "OPEN").." | "..self:ReservationLimit(s,A.me).." SR/player | revision "..s.revision) or "No SR session. Leader: New session. Raiders: Sync.")
     local lines={}
     if self.preview then
         lines[#lines+1]="IMPORT PREVIEW — Apply replaces picks for listed players only:"
@@ -92,10 +92,41 @@ function S:Render()
     end
     f.output:SetText(table.concat(lines,"\n"));f.outputParent:SetHeight(math.max(235,f.output:GetStringHeight()+10))
 end
-if GameTooltip and GameTooltip.HookScript then
-    pcall(GameTooltip.HookScript,GameTooltip,"OnTooltipSetItem",function(tip)
-        if not S.session then return end
-        local _,link=tip:GetItem();local id=link and tonumber(link:match("item:(%d+)"))
-        if id then local names=S:Reservers(id);if #names>0 then tip:AddLine("Nause SR: "..table.concat(A.DisplayNames and A:DisplayNames(names) or names,", "),1,0.8,0.3,true);tip:Show() end end
+local function addReservationLines(tooltip, itemData)
+    if not S.session then return end
+    local itemID = itemData and itemData.id
+    if not itemID and tooltip.GetItem then
+        local _, link = tooltip:GetItem()
+        itemID = link and tonumber(link:match("item:(%d+)"))
+    end
+    if not itemID then return end
+
+    local names, counts = S:Reservers(itemID)
+    if #names == 0 then return end
+    tooltip:AddLine("Soft Reserves", 1, .82, .25)
+    for _, name in ipairs(names) do
+        tooltip:AddLine(("%s x%d"):format(S:PlayerText(name), counts[name]), 1, 1, 1)
+    end
+    return true
+end
+
+-- The shared post-call also covers item tooltips created by other addons.
+local itemTooltipType = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item
+if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and itemTooltipType then
+    TooltipDataProcessor.AddTooltipPostCall(itemTooltipType, function(tooltip, itemData)
+        if tooltip.AddLine then addReservationLines(tooltip, itemData) end
     end)
+else
+    local function hookItemTooltip(tooltip)
+        if not tooltip or not tooltip.HookScript then return end
+        pcall(tooltip.HookScript, tooltip, "OnTooltipSetItem", function(tip)
+            if addReservationLines(tip) then tip:Show() end
+        end)
+    end
+    hookItemTooltip(GameTooltip)
+    hookItemTooltip(ItemRefTooltip)
+    hookItemTooltip(ShoppingTooltip1)
+    hookItemTooltip(ShoppingTooltip2)
+    hookItemTooltip(ItemRefShoppingTooltip1)
+    hookItemTooltip(ItemRefShoppingTooltip2)
 end

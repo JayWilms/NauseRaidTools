@@ -57,10 +57,13 @@ function S:ScanInventoryLoot(c)
             if not ok then kind,seconds="unknown",nil;inventory.complete=false end
             if e.count~=1 then kind,seconds="unknown",nil end
             if old or kind=="timed" or pending then
-                if not old and kind~="timed" and pending and not evidence.claims[e.guid] then evidence.claims[e.guid]=true;evidence.remaining=evidence.remaining-1 end
+                if pending and not evidence.claims[e.guid] then
+                    evidence.claims[e.guid]=true;evidence.remaining=evidence.remaining-1
+                end
+                local recentPickup = pending and kind ~= "missing" and not (old and old.srDropReported) or nil
                 local changed=not old or old.kind~=kind or (kind=="timed" and math.abs((old.seconds or 0)-math.max(0,server-(old.observedAt or 0))-(seconds or 0))>120)
-                if changed or server-(old and old.observedAt or 0)>=30 then
-                    samples[#samples+1]={guid=e.guid,link=e.link,kind=kind,seconds=seconds}
+                if recentPickup or changed or server-(old and old.observedAt or 0)>=30 then
+                    samples[#samples+1]={guid=e.guid,link=e.link,kind=kind,seconds=seconds,recentPickup=recentPickup}
                 end
             end
         end

@@ -88,7 +88,7 @@ function A:Packet(sender,p)
             if type(d)~="table" or not pending or not s or d.sid~=s.id or d.requestID~=pending.packet.requestID or type(d.ok)~="boolean" then return end
             S.pendingRequest=nil
             S.requestStatus=d.ok and "Accepted by the raid leader" or ("Rejected: "..tostring(d.message):sub(1,180))
-            if d.ok and d.action=="reserve" and S.Integer(d.version,0,100000000) and S:Items(d.picks,s.limit) then
+            if d.ok and d.action=="reserve" and S.Integer(d.version,0,100000000) and S:Items(d.picks,S:ReservationLimit(s,A.me)) then
                 -- Acknowledgements can arrive before or after a newer snapshot.
                 S.lastReservationAck={sid=s.id,version=d.version,picks=A.Copy(d.picks)}
             end

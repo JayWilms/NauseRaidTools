@@ -25,12 +25,14 @@ function S:CollectPugLoot(sender,p)
         if old and old.holder~=sender then return false,"Only the recorded holder may refresh that copy." end
         if old and old.link:match("item:(%d+)")~=link:match("item:(%d+)") then return false,"A GUID's item identity changed." end
         if not old and value.kind=="missing" then return false,"Unknown missing copy." end
+        if value.recentPickup~=nil and value.recentPickup~=true then return false,"Invalid loot pickup flag." end
         if not (s.retiredLootGUIDs and s.retiredLootGUIDs[value.guid]) and (old or s.autoCollectLoot~=false) then
             if not old then newCount=newCount+1 end
-            clean[#clean+1]={old=old,guid=value.guid,link=link,kind=value.kind,seconds=value.seconds}
+            clean[#clean+1]={old=old,guid=value.guid,link=link,kind=value.kind,seconds=value.seconds,recentPickup=value.recentPickup}
         end
     end
     if #s.lootEntries+newCount>80 then return false,"80 collected copies reached. Archive delivered loot through Manage." end
+    local notices = {}
     for _,v in ipairs(clean) do
         local e=v.old
         if not e then
@@ -38,8 +40,22 @@ function S:CollectPugLoot(sender,p)
             e={id=s.nextLootID,guid=v.guid,link=v.link,holder=sender,status="collected"};s.lootEntries[#s.lootEntries+1]=e
         end
         e.link=v.link;e.kind=v.kind;e.seconds=v.kind=="timed" and v.seconds or nil;e.maxSeconds=math.max(e.maxSeconds or 1,e.seconds or 1);e.observedAt=math.min(now,p.sampledAt);e.verifiedHolder=true
+        if v.recentPickup and v.kind ~= "missing" and not e.srDropReported then
+            e.srDropReported = true
+            local itemID = tonumber(e.link:match("item:(%d+)"))
+            local names, counts = self:Reservers(itemID)
+            if #names > 0 then
+                local labels = {}
+                for _, name in ipairs(names) do
+                    labels[#labels + 1] = ("%s x%d"):format(self:DisplayPlayerName(name), counts[name])
+                end
+                notices[#notices + 1] = "Soft Reserved drop: " .. e.link .. " — " .. table.concat(labels, ", ")
+            end
+        end
     end
-    s.lootSequences[sender]=p.seq;s.revision=s.revision+1;self:Publish();return true
+    s.lootSequences[sender]=p.seq;s.revision=s.revision+1;self:Publish()
+    for _, notice in ipairs(notices) do self:Announce(notice) end
+    return true
 end
 function S:LootCollector()
     if not self.session then return end

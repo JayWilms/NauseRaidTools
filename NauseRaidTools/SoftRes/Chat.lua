@@ -128,12 +128,13 @@ function S:ProcessReserveChat(text,sender)
     if self.chatLimits[sender] and now-self.chatLimits[sender]<2 then return false,"Please wait before another reservation command." end
     self.chatLimits[sender]=now
     local s=self.session;local picks=A.Copy(s.reserves[sender] or {});local ok,why,replies
+    local limit = self:ReservationLimit(s,sender)
     if command=="mysr" then
         ok=true
-        if #picks>0 then replies=self:ReservationChatReplies(picks,"Your reserves: ",s.limit);why=table.concat(replies,"\n")
+        if #picks>0 then replies=self:ReservationChatReplies(picks,"Your reserves: ",limit);why=table.concat(replies,"\n")
         else why="You have no confirmed reserves." end
     else
-        local requested,itemError=self:ParseReservationChatItems(args,s.limit)
+        local requested,itemError=self:ParseReservationChatItems(args,limit)
         if not requested then ok=false;why=itemError
         else
             if command=="removesr" then
@@ -148,7 +149,7 @@ function S:ProcessReserveChat(text,sender)
                 self.chatSerial=(self.chatSerial or 0)+1
                 ok,why=self:Handle(sender,{id=s.id,requestID="chat:"..self.chatSerial,action="reserve",items=picks,
                     reservationEpoch=s.reservationEpoch or 0,original=A.Copy(s.reserves[sender] or {}),reservationVersion=(s.reservationVersions or {})[sender] or 0})
-                if ok and not why then replies=self:ReservationChatReplies(picks,"Confirmed: ",s.limit);why=table.concat(replies,"\n") end
+                if ok and not why then replies=self:ReservationChatReplies(picks,"Confirmed: ",limit);why=table.concat(replies,"\n") end
             end
         end
     end

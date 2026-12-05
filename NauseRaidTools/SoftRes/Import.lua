@@ -57,7 +57,8 @@ function S:Preview(text, session, resolve)
             end
             if not player then issue("Unknown or ambiguous raid player: "..entry.name)
             elseif seen[player] then issue("Duplicate player row: "..entry.name)
-            elseif not valid or #ids>session.limit then issue("Invalid item IDs or too many reserves: "..entry.name)
+            elseif not valid then issue("Invalid item IDs: "..entry.name)
+            elseif #ids>self:ReservationLimit(session,player) then issue("Too many reserves for "..entry.name.." (maximum "..self:ReservationLimit(session,player)..").")
             elseif tonumber(entry.plusOnes or 0)~=0 then issue("MS +1 values are not supported: "..entry.name)
             else
                 seen[player]=true
@@ -75,13 +76,13 @@ function S:ApplyPreview(session, preview)
     -- All validation precedes mutation. Imported players replace their previous picks;
     -- players absent from the import retain their in-game reservations.
     for _,row in ipairs(preview.rows) do
-        local items,why=self:Items(row.items,session.limit);if not items then return false,why end
+        local items,why=self:Items(row.items,self:ReservationLimit(session,row.player));if not items then return false,why end
     end
     local names={};for name in pairs(session.reserves) do names[name]=true end
     for _,row in ipairs(preview.rows) do names[row.player]=true end
     local n=0;for _ in pairs(names) do n=n+1 end
     if n>40 then return false,"Combined reservation list exceeds 40 players." end
-    for _,row in ipairs(preview.rows) do session.reserves[row.player]=self:Items(row.items,session.limit);session.sources[row.player]="softres:"..preview.source end
+    for _,row in ipairs(preview.rows) do session.reserves[row.player]=self:Items(row.items,self:ReservationLimit(session,row.player));session.sources[row.player]="softres:"..preview.source end
     session.revision=session.revision+1
     return true
 end

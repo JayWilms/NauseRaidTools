@@ -27,7 +27,7 @@ function S:AmendAward(id,revision,target,reason)
         if (h.candidateTiers and h.candidateTiers[target]~=h.tier) or target==h.winner or not A.roster[target] or not h.candidates[target] or h.passed[target] then return false,"Choose a different current raid member with a valid recorded roll in this round." end
         if h.tier=="SR" and (not h.eligible[target] or reserveCount(s,target,h.item)<1) then return false,"Corrected winner has no remaining SR for this item." end
     end
-    if h.consumed and #(s.reserves[h.winner] or {})>=s.limit then return false,"Restoring the original winner's SR would exceed the current reservation limit." end
+    if h.consumed and #(s.reserves[h.winner] or {})>=self:ReservationLimit(s,h.winner) then return false,"Restoring the original winner's SR would exceed the current reservation limit." end
     if #h.audit>=30 then return false,"Award audit limit reached." end
     local old=h.winner
     if h.consumed then s.reserves[old]=s.reserves[old] or {};table.insert(s.reserves[old],h.item);h.consumed=false end

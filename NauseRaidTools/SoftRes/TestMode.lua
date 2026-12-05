@@ -1,7 +1,7 @@
 local _, namespace = ...
 local S = namespace.SoftRes or namespace
 local A=S.base
-local cacheFields={"catalogueSelectedInstances","catalogueReadyItems","cataloguePaintDue","catalogue","catalogueJobs","cataloguePosition","catalogueDB","cataloguePending","catalogueRevision","catalogueError","catalogueRetryAt","browserCache","browserCacheCount","browserOptionCache","browserDraft","browserOriginal","browserSession","browserViewSession","browserInstance","browserBoss","browserPage","browserMode","browserSidebarDefaulted","browserListKey","browserItemOffset","browserSearchReturnMode","setupItemPending","setupSelection","setupInstances","setupKnown","setupLevels","setupLevelFilter","setupPage","atlasLibrary","selectedPugLoot","selectedAward","awardFilter","awardViewSession","awardScrollOffset","awardListKey","rollScrollKey","rollScrollOffset","collector","inventory","deliveryView","paintSignatures","lootPaint","countdownPaint","shownLeaderKey","shownRollKey","localRollKey","localRollCount","localRollChoice","pendingRequest","lastReservationAck","requestStatus","requestResults","replyLimits","chatLimits","chatSerial","sentSID","sentPublic","syncDue","syncTargets","streamSequence","localLootSeq","rosterFilter","receivedSequence","nextRecovery","endedByLeader","lastEnded","syncLimits","popupSessions","catalogueHostSID","hostCatalogueSerial","hostCatalogueRequest","hostCatalogueWaiting","hostCatalogueSession","hostCatalogueQueue","hostCatalogueTargets","hostCatalogueLimits","sessionDiscoveryAt","sessionDiscoveryStatus","snapshotValidationError","snapshotValidationNotice"}
+local cacheFields={"catalogueSelectedInstances","catalogueReadyItems","cataloguePaintDue","catalogue","catalogueJobs","cataloguePosition","catalogueDB","cataloguePending","catalogueRevision","catalogueError","catalogueRetryAt","browserCache","browserCacheCount","browserOptionCache","browserDraft","browserOriginal","browserSession","browserViewSession","browserInstance","browserBoss","browserPage","browserMode","browserSidebarDefaulted","browserListKey","browserItemOffset","browserSearchReturnMode","setupItemPending","setupRows","setupRoleOverrides","setupInstances","setupKnown","setupLevels","setupLevelFilter","atlasLibrary","selectedPugLoot","selectedAward","awardFilter","awardViewSession","awardScrollOffset","awardListKey","rollScrollKey","rollScrollOffset","collector","inventory","deliveryView","paintSignatures","lootPaint","countdownPaint","shownLeaderKey","shownRollKey","localRollKey","localRollCount","localRollChoice","pendingRequest","lastReservationAck","requestStatus","requestResults","replyLimits","chatLimits","chatSerial","sentSID","sentPublic","syncDue","syncTargets","streamSequence","localLootSeq","rosterFilter","receivedSequence","nextRecovery","endedByLeader","lastEnded","syncLimits","popupSessions","catalogueHostSID","hostCatalogueSerial","hostCatalogueRequest","hostCatalogueWaiting","hostCatalogueSession","hostCatalogueQueue","hostCatalogueTargets","hostCatalogueLimits","sessionDiscoveryAt","sessionDiscoveryStatus","snapshotValidationError","snapshotValidationNotice"}
 local baseFields={"me","leader","roster","demo","groupTest","gameLeader","rev","renderSession","selectedTracked","selectedLootKey"}
 local function capture(object,keys)
     local values={};for _,key in ipairs(keys) do values[key]={value=object[key]};object[key]=nil end;return values
@@ -87,9 +87,8 @@ local confirmSetup=S.ConfirmPugSetup
 function S:ConfirmPugSetup(...)
     if not self.testSetup then return confirmSetup(self,...) end
     local ok,why=self:CanChooseRun();if not ok then return false,why end
-    local selected=self.setupSelection or {};local count=0
-    for name in pairs(selected) do if not self.setupKnown[name] then return false,"Refresh the dungeon/raid list." end;count=count+1 end
-    if count<1 or count>50 then return false,"Select 1–50 dungeons or raids for the test." end
+    local selected, message = self:ValidateSetupInstances()
+    if not selected then return false, message end
     local limit=tonumber(self.setup.limit:GetText())
     if not self.Integer(limit,1,6) then return false,"Choose 1–6 shared reserves per player." end
     local items=self:TestContentItems(selected)
@@ -98,11 +97,12 @@ function S:ConfirmPugSetup(...)
     self.testItems=items
     self.session=self:New(me,(group and "sr-group-test:" or "sr-test:")..tostring(A.Client:ServerTime())..":"..tostring(math.random(100000,999999)),limit)
     local state=self.session
+    state.roleBonuses = self:SetupRoleBonuses(limit)
     if group then self.groupTestSerial=math.max(self.groupTestSerial or 0,A.Client:ServerTime()%99999900)+1 end
     state.generation=group and self.groupTestSerial or 1;state.selectedInstances=A.Copy(selected);state.autoCollectLoot=false;state.lootEntries={};state.pugQueue={};state.lootSequences={};state.nextLootID=10
     for i=1,(group and 1 or 16) do
         local picks={}
-        if i~=16 then for n=1,limit do picks[n]=items[i==1 and 1 or ((i+n-2)%#items+1)].id end end
+        if i~=16 then for n=1,self:ReservationLimit(state,names[i]) do picks[n]=items[i==1 and 1 or ((i+n-2)%#items+1)].id end end
         self:Reserve(state,names[i],picks,group and "group-test" or "solo-test")
     end
     local now=A.Client:ServerTime()

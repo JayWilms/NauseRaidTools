@@ -79,13 +79,13 @@ function S:RenderSessionSetup()
     if self.LayoutManagerWindow then self:LayoutManagerWindow(f) end
     local s=self.session;local instances={}
     for name in pairs(s.selectedInstances or {}) do instances[#instances+1]=name end;table.sort(instances)
-    f.status:SetText(self:ColoredText(s.locked and "Locked" or "Open",s.locked and "attention" or "ready").."  ·  "..s.limit.." reserves per player  ·  Host: "..self:PlayerText(s.owner))
+    f.status:SetText(self:ColoredText(s.locked and "Locked" or "Open",s.locked and "attention" or "ready").."  ·  "..self:ReservationSummary(s).."  ·  Host: "..self:PlayerText(s.owner))
     f.scope:SetText(#instances>0 and table.concat(instances,", ") or s.raidName or "Saved session")
     f.lock:SetText(s.locked and "Unlock reservations" or "Lock reservations");f.lock:SetEnabled(not s.round)
     if f.announce then f.announce:SetText(self.test and "Preview SR Info" or "Post SR Instructions") end
     local consumed={}
     for _,award in ipairs(s.history or {}) do if award.consumed then consumed[award.winner]=(consumed[award.winner] or 0)+1 end end
-    local function missing(name) return math.max(0,s.limit-#(s.reserves[name] or {})-(consumed[name] or 0)) end
+    local function missing(name) return math.max(0,self:ReservationLimit(s,name)-#(s.reserves[name] or {})-(consumed[name] or 0)) end
     local all,seen={},{};local total,submitted,offlineCount,incomplete=0,0,0,0
     for name in pairs(s.reserves) do all[#all+1]=name;seen[name]=true end
     for name in pairs(A.roster) do
@@ -109,9 +109,10 @@ function S:RenderSessionSetup()
         local color,offline;if name then color,offline=self:PlayerPresentation(name) end
         row.name:SetText(name and self:DisplayPlayerName(name) or "");row.name:SetTextColor(color and color.r or .90,color and color.g or .91,color and color.b or .93)
         local remaining=name and missing(name) or 0
-        local used=name and math.min(s.limit,#(picks or {})+(consumed[name] or 0)) or 0
-        local primary=remaining>0 and (remaining.." Missing") or (used.."/"..s.limit)
-        local secondary=name and (not A.roster[name] and "Not in Group" or offline and "Offline" or (consumed[name] or 0)>0 and (consumed[name].." Awarded") or remaining>0 and (used.."/"..s.limit.." Submitted") or "Submitted") or ""
+        local limit=name and self:ReservationLimit(s,name) or s.limit
+        local used=name and math.min(limit,#(picks or {})+(consumed[name] or 0)) or 0
+        local primary=remaining>0 and (remaining.." Missing") or (used.."/"..limit)
+        local secondary=name and (not A.roster[name] and "Not in Group" or offline and "Offline" or (consumed[name] or 0)>0 and (consumed[name].." Awarded") or remaining>0 and (used.."/"..limit.." Submitted") or "Submitted") or ""
         if offline or (name and not A.roster[name]) then secondary=self:ColoredText(secondary,"muted") end
         row.state:SetText(name and (primary.."\n"..secondary) or "")
         self:SetTextRole(row.state,remaining>0 and "attention" or "ready")
