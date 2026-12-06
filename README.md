@@ -2,18 +2,18 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current testing build: 0.12.0-alpha.126**, protocol 19. SoftRes is now bundled: one addon folder and one version number.
+**Current testing build: 0.12.0-alpha.127**, protocol 19. SoftRes is now bundled: one addon folder and one version number.
 
 ## Download and install
 
-[Download alpha.126](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-alpha.126-install.zip)
+[Download alpha.127](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-alpha.127-install.zip)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
 3. Extract **only `NauseRaidTools`** into `Interface/AddOns`. Its `.toc` file must be directly inside that folder.
 4. Enable Nause Raid Tools. Everyone participating should use the same build.
 
-Only the SoftRes host needs AtlasLoot Forever with Dungeons and Raids, or a compatible ItemDB, for the item catalogue. Members receive the selected catalogue from the host.
+SoftRes includes Ragefire Chasm loot. Barrow Deeps, Hyjal Summit and Onyxia’s Lair are listed as Loot table pending. The host shares the selected catalogue with members.
 
 LC settings remain in NauseRaidToolsDB. SoftRes retains NauseSoftReserveDB and its data format. WoW does not automatically transfer the old companion's SavedVariables file; retain it if historical data needs a one-time manual transfer.
 

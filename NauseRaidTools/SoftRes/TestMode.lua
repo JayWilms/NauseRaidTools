@@ -1,7 +1,7 @@
 local _, namespace = ...
 local S = namespace.SoftRes or namespace
 local A=S.base
-local cacheFields={"catalogueSelectedInstances","catalogueReadyItems","cataloguePaintDue","catalogue","catalogueJobs","cataloguePosition","catalogueDB","cataloguePending","catalogueRevision","catalogueError","catalogueRetryAt","browserCache","browserCacheCount","browserOptionCache","browserDraft","browserOriginal","browserSession","browserViewSession","browserInstance","browserBoss","browserPage","browserMode","browserSidebarDefaulted","browserListKey","browserItemOffset","browserSearchReturnMode","setupItemPending","setupRows","setupRoleOverrides","setupInstances","setupKnown","setupLevels","setupLevelFilter","atlasLibrary","selectedPugLoot","selectedAward","awardFilter","awardViewSession","awardScrollOffset","awardListKey","rollScrollKey","rollScrollOffset","collector","inventory","deliveryView","paintSignatures","lootPaint","countdownPaint","shownLeaderKey","shownRollKey","localRollKey","localRollCount","localRollChoice","pendingRequest","lastReservationAck","requestStatus","requestResults","replyLimits","chatLimits","chatSerial","sentSID","sentPublic","syncDue","syncTargets","streamSequence","localLootSeq","rosterFilter","receivedSequence","nextRecovery","endedByLeader","lastEnded","syncLimits","popupSessions","catalogueHostSID","hostCatalogueSerial","hostCatalogueRequest","hostCatalogueWaiting","hostCatalogueSession","hostCatalogueQueue","hostCatalogueTargets","hostCatalogueLimits","sessionDiscoveryAt","sessionDiscoveryStatus","snapshotValidationError","snapshotValidationNotice"}
+local cacheFields={"catalogueSelectedInstances","catalogueReadyItems","cataloguePaintDue","catalogue","catalogueJobs","cataloguePosition","catalogueDB","cataloguePending","catalogueRevision","catalogueError","catalogueRetryAt","browserCache","browserCacheCount","browserOptionCache","browserDraft","browserOriginal","browserSession","browserViewSession","browserInstance","browserBoss","browserPage","browserMode","browserSidebarDefaulted","browserListKey","browserItemOffset","browserSearchReturnMode","setupItemPending","setupRows","setupRoleOverrides","setupInstances","setupKnown","setupPending","atlasLibrary","selectedPugLoot","selectedAward","awardFilter","awardViewSession","awardScrollOffset","awardListKey","rollScrollKey","rollScrollOffset","collector","inventory","deliveryView","paintSignatures","lootPaint","countdownPaint","shownLeaderKey","shownRollKey","localRollKey","localRollCount","localRollChoice","pendingRequest","lastReservationAck","requestStatus","requestResults","replyLimits","chatLimits","chatSerial","sentSID","sentPublic","syncDue","syncTargets","streamSequence","localLootSeq","rosterFilter","receivedSequence","nextRecovery","endedByLeader","lastEnded","syncLimits","popupSessions","catalogueHostSID","hostCatalogueSerial","hostCatalogueRequest","hostCatalogueWaiting","hostCatalogueSession","hostCatalogueQueue","hostCatalogueTargets","hostCatalogueLimits","sessionDiscoveryAt","sessionDiscoveryStatus","snapshotValidationError","snapshotValidationNotice"}
 local baseFields={"me","leader","roster","demo","groupTest","gameLeader","rev","renderSession","selectedTracked","selectedLootKey"}
 local function capture(object,keys)
     local values={};for _,key in ipairs(keys) do values[key]={value=object[key]};object[key]=nil end;return values
@@ -16,7 +16,7 @@ function S:Send(...) if self.test and not self.testGroup then return false end;r
 function S:FlushSync(...) if self.test and not self.testGroup then return end;return flush(self,...) end
 function S:Announce(message,channel) if self.test then self:Print((self.testGroup and "GROUP TEST: " or "SOLO TEST: ")..A:PlainAnnouncementText(message));return end;return announce(self,message,channel) end
 local library=A.ItemLibrary
-function A:ItemLibrary() if S.test then return S.testLibrary end;return library(self) end
+function A:ItemLibrary(selected) if S.test then return S.testLibrary end;return library(self,selected) end
 local presentation=S.PlayerPresentation
 function S:PlayerPresentation(name)
     local row=self.testPlayers and self.testPlayers[name]
@@ -60,7 +60,7 @@ local function invoke(provider,key,...)
     local ok,value=pcall(provider[key],provider,...);if ok then return value end
 end
 function S:TestContentItems(selected)
-    local rows=invoke(self.testLibrary,"Search",{max=1000000});local ids,seen={},{}
+    local rows=invoke(self.testLibrary,"Search",{selectedInstances=selected});local ids,seen={},{}
     if type(rows)~="table" then return end
     for _,row in ipairs(rows) do
         local id=type(row)=="table" and (tonumber(row.id) or (type(row.link)=="string" and tonumber(row.link:match("item:(%d+)")))) or tonumber(row)
@@ -127,17 +127,16 @@ function S:StartTest(group)
     if self.session or A.state or A.demo or A.recoveryPending then return false,"End the current session, council test or recovery before starting the SoftRes test." end
     if not A:Name("player") then return false,"Player identity is not available yet." end
     if group then A:RefreshRoster();if not A:IsLeader() then return false,"Only the group leader starts a shared SoftRes test." end end
-    if not library(A) then return false,"Enable AtlasLoot Forever with Dungeons and Raids, or ItemDB, to choose test content." end
     self:PrepareTestContext(group);self.testSetup=true
     local ok,why=self:ShowPugSetup(2)
     if not ok then self:StopTest(true);return false,why end
-    self.setup.TitleText:SetText((group and "GROUP TEST" or "SOLO TEST").." · Choose Dungeons / Raids")
+    self.setup.TitleText:SetText((group and "GROUP TEST" or "SOLO TEST").." · Choose Raid Content")
     if self.setup.resume then self.setup.resume:Hide() end
     if self.setup.srTestExitHook~=true then
         self.setup.srTestExitHook=true
         self.setup:HookScript("OnHide",function() if S.test and S.testSetup then S:StopTest() end end)
     end
-    self:Render();self:Print("Choose the test dungeon/raid and reserve limit, then confirm. Cancel exits without starting a session.")
+    self:Render();self:Print("Choose the test content and reserve limit, then confirm. Cancel exits without starting a session.")
     return true
 end
 function S:StopTest(quiet)

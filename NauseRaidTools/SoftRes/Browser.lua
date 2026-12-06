@@ -24,9 +24,8 @@ function S:BrowserFavouriteCount()
     return count
 end
 function S:StartCatalogue()
-    local db=A:ItemLibrary()
-    if not db then self.catalogueError="Loot catalogue unavailable. Enable AtlasLoot Forever with Dungeons and Raids, or ItemDB, then Refresh.";return false end
     local selected=self.session and self.session.selectedInstances or self.pendingInstances
+    local db=A:ItemLibrary(selected)
     local rows=call(db,"Search",{max=1000000,selectedInstances=selected})
     if type(rows)~="table" then self.catalogueError="The loot catalogue does not expose searchable items.";return false end
     self.catalogueSelectedInstances=selected and A.Copy(selected) or nil
@@ -136,7 +135,7 @@ function S:BrowserViewRows(counts)
     if mode=="mine" or mode=="reserved" then
         for id,count in pairs(counts) do
             if not seen[id] and (mode=="reserved" or (count.players[A.me] or 0)>0) then
-                rows[#rows+1]={id=id,name="Item "..id,link=self:ReservationItemText(id),sources=call(A:ItemLibrary(),"GetSources",id) or {}}
+                rows[#rows+1]={id=id,name="Item "..id,link=self:ReservationItemText(id),sources=call(A:ItemLibrary(self.session and self.session.selectedInstances),"GetSources",id) or {}}
             end
         end
     end

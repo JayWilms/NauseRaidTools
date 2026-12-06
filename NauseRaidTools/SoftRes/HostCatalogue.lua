@@ -50,7 +50,7 @@ function S:ServiceHostCatalogue()
                 local rows=self:HostCatalogueRows()
                 if #rows>maxItems or self.catalogueError then
                     self:Send("catalogue-error",{sid=session.id,generation=session.generation,request=request,
-                        message=#rows>maxItems and "The selected loot list is too large. Ask the host to select fewer instances." or "The host's loot catalogue is unavailable. Ask the host to enable AtlasLoot and refresh items."},target)
+                        message=#rows>maxItems and "The selected loot list is too large. Ask the host to select fewer instances." or "The host's loot catalogue is unavailable. Ask the host to refresh items."},target)
                 else
                     local parts=math.max(1,math.ceil(#rows/batchSize))
                     for part=1,parts do

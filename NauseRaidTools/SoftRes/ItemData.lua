@@ -2,6 +2,83 @@ local _, namespace = ...
 local S = namespace.SoftRes or namespace
 local A=S.base
 
+local bundledInstances = {
+    {name = "Barrow Deeps", pending = true},
+    {name = "Hyjal Summit", pending = true},
+    {name = "Onyxia's Lair", pending = true},
+    {
+        name = "Ragefire Chasm",
+        bosses = {
+            -- Forever gear and recipe drops: Endgame Tools (DungeonJournal) and Wowhead Forever.
+            {name = "Oggleflint", forever = {272999, 272998, 272996, 252781, 252782}},
+            {name = "Taragaman the Hungerer", items = {14145, 14148, 14149}, forever = {251361, 251362, 251363, 252782}},
+            {name = "Jergosh the Invoker", items = {14147, 14150, 14151}, forever = {251360, 253906}},
+            {name = "Bazzalan", forever = {273003, 273007, 273005, 252780, 252782, 253908, 253910}},
+        },
+    },
+}
+
+local function itemName(_, id)
+    local ok, name = A.Client:Call("C_Item.GetItemInfo", id)
+    return ok and name or nil
+end
+
+local function itemLink(_, id)
+    local ok, _, link = A.Client:Call("C_Item.GetItemInfo", id)
+    return ok and link or nil
+end
+
+local function buildBundledLibrary()
+    local forever = A:IsForever()
+    local library = {ids = {}, sources = {}, availableInstances = {}, GetName = itemName, GetInfo = itemName, GetLink = itemLink}
+    local function indexItems(instance, boss, items)
+        for _, id in ipairs(items or {}) do
+            if not library.sources[id] then
+                library.sources[id] = {}
+                library.ids[#library.ids + 1] = id
+            end
+            local sources = library.sources[id]
+            sources[#sources + 1] = {instance = instance, boss = boss}
+        end
+    end
+    for _, instance in ipairs(bundledInstances) do
+        if instance.bosses then library.availableInstances[instance.name] = true end
+        for _, boss in ipairs(instance.bosses or {}) do
+            indexItems(instance.name, boss.name, boss.items)
+            if forever then indexItems(instance.name, boss.name, boss.forever) end
+        end
+    end
+    table.sort(library.ids)
+
+    function library:GetInstances()
+        local rows = {}
+        for _, instance in ipairs(bundledInstances) do
+            rows[#rows + 1] = {name = instance.name, pending = instance.pending}
+        end
+        return rows
+    end
+    function library:GetSources(id)
+        return self.sources[id] or {}
+    end
+    function library:Search(options)
+        local selected = options and options.selectedInstances
+        if not selected then return self.ids end
+        local ids = {}
+        for _, id in ipairs(self.ids) do
+            for _, source in ipairs(self.sources[id]) do
+                if selected[source.instance] then
+                    ids[#ids + 1] = id
+                    break
+                end
+            end
+        end
+        return ids
+    end
+    return library
+end
+
+local bundledLibrary
+
 local function cleanName(value)
     if type(value)~="string" then return end
     return value:gsub("|T.-|t",""):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("%s+$","")
@@ -76,20 +153,12 @@ function S:AtlasItemLibrary()
         end
         table.sort(ids);return ids
     end
-    function library:GetName(id)
-        local ok,name=A.Client:Call("C_Item.GetItemInfo",id)
-        return ok and name or nil
-    end
-    function library:GetInfo(id) return self:GetName(id) end
-    function library:GetLink(id)
-        local ok,_,link=A.Client:Call("C_Item.GetItemInfo",id)
-        return ok and link or nil
-    end
+    library.GetName, library.GetInfo, library.GetLink = itemName, itemName, itemLink
     self.atlasLibrary=library
     return library
 end
 
-function A:ItemLibrary()
+local function legacyLibrary()
     if LibStub then
         local ok,db=pcall(LibStub,"LibItemDB-1.0",true)
         if ok and db and type(db.IsReady)=="function" then
@@ -98,4 +167,18 @@ function A:ItemLibrary()
         end
     end
     return S:AtlasItemLibrary()
+end
+
+function A:ItemLibrary(selected)
+    -- Older saved sessions may use an instance name from an external catalogue.
+    -- New runs and the picker always use the bundled data.
+    if not bundledLibrary then bundledLibrary = buildBundledLibrary() end
+    for instance in pairs(selected or {}) do
+        if not bundledLibrary.availableInstances[instance] then
+            local legacy = legacyLibrary()
+            if legacy then return legacy end
+            break
+        end
+    end
+    return bundledLibrary
 end

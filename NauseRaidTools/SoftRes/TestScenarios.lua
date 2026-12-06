@@ -26,18 +26,21 @@ function S:LayoutTestScenarios()
     local f=self.setup;if not f or not f.confirm then return end
     local active=self.test and self.testSetup
     if active and not f.testScenarioLabel then
-        f.testScenarioLabel=self:UILabel(f,"Test scenario",20,-482,575,true)
-        f.testScenario=self:UIDropdownButton(f,"",20,-505,575,function()
+        f.testScenarioLabel=self:UILabel(f,"Test scenario",20,-424,575,true)
+        f.testScenarioLabel:ClearAllPoints()
+        f.testScenarioLabel:SetPoint("TOPLEFT", f.bonus.HEALER.check, "BOTTOMLEFT", 0, -18)
+        f.testScenario=self:UIDropdownButton(f,"",20,-448,575,function()
             if not S.testSetup then return false,"Reopen test setup to change the scenario." end
             local choices={};for _,row in ipairs(scenarios) do choices[#choices+1]={row[2],row[1]} end
             S:SelectMenu(f.testScenario,choices,function(value) if S.testSetup then S.testScenario=value;S:LayoutTestScenarios() end end)
             return true
         end)
-        f.testScenarioHelp=self:UILabel(f,"",20,-543,575);f.testScenarioHelp:SetHeight(60);self:SetTextRole(f.testScenarioHelp,"muted")
+        f.testScenarioHelp=self:UILabel(f,"",20,-484,575)
+        f.testScenarioHelp:SetHeight(48)
+        f.testScenarioHelp:SetJustifyV("TOP")
+        self:SetTextRole(f.testScenarioHelp,"muted")
     end
-    f:SetHeight(active and 690 or 575)
-    f.confirm:ClearAllPoints();f.confirm:SetPoint("TOPLEFT",20,active and -630 or -515)
-    f.cancel:ClearAllPoints();f.cancel:SetPoint("TOPLEFT",400,active and -630 or -515)
+    f:SetHeight(f.normalHeight + (active and 115 or 0))
     if f.testScenarioLabel then
         f.testScenarioLabel:SetShown(active and true or false);f.testScenario:SetShown(active and true or false);f.testScenarioHelp:SetShown(active and true or false)
         if active then local row=definition(self.testScenario);f.testScenario:SetText(row[2]);f.testScenarioHelp:SetText(row[3]) end
@@ -128,12 +131,8 @@ function S:LoadTestImportExample(kind)
     if kind=="unknown" then
         player="Unknown-TestPlayer";while A.roster[player] do player=player.."X" end
     elseif kind=="outside" then
-        item=nil;local provider=A:ItemLibrary();local rows=provider and provider:Search({max=1000000}) or {}
-        for _,row in ipairs(rows) do
-            local id=type(row)=="table" and (tonumber(row.id) or (type(row.link)=="string" and tonumber(row.link:match("item:(%d+)")))) or tonumber(row)
-            if self.Integer(id,1,2147483647) and not self:ScopeAllows(self.session,id) then item=id;break end
-        end
-        if not item then return false,"No out-of-scope item is available. Start a test with fewer dungeons/raids selected." end
+        item = 19019 -- Thunderfury is outside the bundled Ragefire Chasm catalogue.
+        if self:ScopeAllows(self.session,item) then return false,"This item belongs to the selected content." end
     elseif kind~="valid" then return false,"Choose a valid test example." end
     local data={metadata={id="nrt-test-example"},softreserves={{name=player,items={{id=item}}}}}
     local text=base64(self.Deflate:CompressZlib(self.JSON.encode(data)))
