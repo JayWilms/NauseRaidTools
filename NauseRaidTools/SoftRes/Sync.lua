@@ -2,7 +2,7 @@ local _, namespace = ...
 local S = namespace.SoftRes or namespace
 local A=S.base
 local KIND="nrt-sr-experiment-6"
-local fields={id=true,owner=true,generation=true,revision=true,limit=true,locked=true,reserves=true,sources=true,history=true,round=true,
+local fields={id=true,owner=true,generation=true,revision=true,limit=true,itemCap=true,locked=true,reserves=true,sources=true,history=true,round=true,
     raidName=true,selectedInstances=true,roleBonuses=true,rollDuration=true,rollSerial=true,awardSerial=true,lootEntries=true,lootSequences=true,
     nextLootID=true,pugQueue=true,retiredLootGUIDs=true,autoCollectLoot=true,reservationVersions=true,reservationEpoch=true}
 local function same(a,b)

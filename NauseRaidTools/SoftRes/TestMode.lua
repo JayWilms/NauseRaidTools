@@ -98,11 +98,19 @@ function S:ConfirmPugSetup(...)
     self.session=self:New(me,(group and "sr-group-test:" or "sr-test:")..tostring(A.Client:ServerTime())..":"..tostring(math.random(100000,999999)),limit)
     local state=self.session
     state.roleBonuses = self:SetupRoleBonuses(limit)
+    state.itemCap = self.setup.itemCap
     if group then self.groupTestSerial=math.max(self.groupTestSerial or 0,A.Client:ServerTime()%99999900)+1 end
     state.generation=group and self.groupTestSerial or 1;state.selectedInstances=A.Copy(selected);state.autoCollectLoot=false;state.lootEntries={};state.pugQueue={};state.lootSequences={};state.nextLootID=10
     for i=1,(group and 1 or 16) do
         local picks={}
-        if i~=16 then for n=1,self:ReservationLimit(state,names[i]) do picks[n]=items[i==1 and 1 or ((i+n-2)%#items+1)].id end end
+        if i~=16 then
+            local count = self:ReservationLimit(state,names[i])
+            local cap = state.itemCap or count
+            for n=1,math.min(count,#items*cap) do
+                local index = i==1 and (math.floor((n-1)/cap)+1) or ((i+n-2)%#items+1)
+                picks[n] = items[index].id
+            end
+        end
         self:Reserve(state,names[i],picks,group and "group-test" or "solo-test")
     end
     local now=A.Client:ServerTime()
@@ -147,7 +155,7 @@ function S:StopTest(quiet)
     for _,key in ipairs({"setup","rollUI","copyPicker","importUI","ui"}) do if self[key] then self[key]:Hide() end end
     restore(self,context.cache);restore(A,context.base)
     if self.setup then
-        self.setup.TitleText:SetText(context.setupTitle or "Nause Raid Tools - SR Setup")
+        self.setup.TitleText:SetText(context.setupTitle or "Soft Reserve Setup")
         if self.setup.resume then self.setup.resume:Show() end
     end
     for _,saved in ipairs(context.titles) do saved.label:SetText(saved.text) end

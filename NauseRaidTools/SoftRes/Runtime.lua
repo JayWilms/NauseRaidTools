@@ -162,10 +162,11 @@ function S:ValidSnapshot(s)
     end
     if s.raidName~=nil and (type(s.raidName)~="string" or #s.raidName>200) then return false end
     if not self:ValidRoleBonuses(s) then return false end
+    if s.itemCap ~= nil and not self.Integer(s.itemCap,1,self.maxReserves) then return false end
     local count=0
     for name,items in pairs(s.reserves) do
         count=count+1
-        if count>40 or type(name)~="string" or #name>100 or not self:Items(items,self:ReservationLimit(s,name)) then return false end
+        if count>40 or type(name)~="string" or #name>100 or not self:Items(items,self:ReservationLimit(s,name),s.itemCap) then return false end
     end
     if s.round then
         local r=s.round

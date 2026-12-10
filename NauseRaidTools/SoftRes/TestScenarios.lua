@@ -25,25 +25,40 @@ end
 function S:LayoutTestScenarios()
     local f=self.setup;if not f or not f.confirm then return end
     local active=self.test and self.testSetup
-    if active and not f.testScenarioLabel then
-        f.testScenarioLabel=self:UILabel(f,"Test scenario",20,-424,575,true)
-        f.testScenarioLabel:ClearAllPoints()
-        f.testScenarioLabel:SetPoint("TOPLEFT", f.bonus.HEALER.check, "BOTTOMLEFT", 0, -18)
-        f.testScenario=self:UIDropdownButton(f,"",20,-448,575,function()
-            if not S.testSetup then return false,"Reopen test setup to change the scenario." end
-            local choices={};for _,row in ipairs(scenarios) do choices[#choices+1]={row[2],row[1]} end
-            S:SelectMenu(f.testScenario,choices,function(value) if S.testSetup then S.testScenario=value;S:LayoutTestScenarios() end end)
+    if active and not f.scenarioPanel then
+        local panel = self:CreateUIFrame("Frame", nil, f, "BackdropTemplate")
+        f.scenarioPanel = panel
+        panel:SetPoint("TOPLEFT", f.reservePanel, "BOTTOMLEFT", 0, -12)
+        panel:SetSize(f.reservePanel:GetWidth(), 118)
+        A:StylePanel(panel)
+        self:UILabel(panel, "Test Scenario", 12, -12, 540, true)
+        f.testScenario = self:UIDropdownButton(panel, "", 12, -35, 556, function()
+            if not S.testSetup then return false, "Reopen test setup to change the scenario." end
+            local choices = {}
+            for _, row in ipairs(scenarios) do choices[#choices + 1] = {row[2], row[1]} end
+            S:SelectMenu(f.testScenario, choices, function(value)
+                if S.testSetup then
+                    S.testScenario = value
+                    S:LayoutTestScenarios()
+                end
+            end)
             return true
         end)
-        f.testScenarioHelp=self:UILabel(f,"",20,-484,575)
-        f.testScenarioHelp:SetHeight(48)
+        f.testScenarioHelp = self:UILabel(panel, "", 12, -68, 556)
+        f.testScenarioHelp:SetHeight(42)
         f.testScenarioHelp:SetJustifyV("TOP")
-        self:SetTextRole(f.testScenarioHelp,"muted")
+        self:SetTextRole(f.testScenarioHelp, "muted")
     end
-    f:SetHeight(f.normalHeight + (active and 115 or 0))
-    if f.testScenarioLabel then
-        f.testScenarioLabel:SetShown(active and true or false);f.testScenario:SetShown(active and true or false);f.testScenarioHelp:SetShown(active and true or false)
-        if active then local row=definition(self.testScenario);f.testScenario:SetText(row[2]);f.testScenarioHelp:SetText(row[3]) end
+    if f.scenarioPanel then
+        f.scenarioPanel:SetShown(active and not f.reviewRole or false)
+        if active then
+            local row = definition(self.testScenario)
+            f.testScenario:SetText(row[2])
+            f.testScenarioHelp:SetText(row[3])
+        end
+    end
+    if active and not f.reviewRole then
+        f:SetHeight(f.normalHeight + f.scenarioPanel:GetHeight() + 12)
     end
 end
 local renderSetup=S.RenderPugSetup
@@ -60,8 +75,9 @@ function S:PrepareTestScenario(state)
         if #players<2 then return false,"The tied-roll scenario needs at least two connected group members." end
         for i=1,2 do self:Reserve(state,players[i],{item},"test-scenario") end
     elseif key=="stacked" then
-        if state.limit<2 then return false,"Choose at least 2 reserves for the stacked-reserve scenario." end
-        local picks={};for i=1,state.limit do picks[i]=item end;self:Reserve(state,A.me,picks,"test-scenario")
+        local stacks = math.min(state.limit, state.itemCap or state.limit)
+        if stacks<2 then return false,"Allow at least 2 reserves per item for the stacked-reserve scenario." end
+        local picks={};for i=1,stacks do picks[i]=item end;self:Reserve(state,A.me,picks,"test-scenario")
         if players[2] then self:Reserve(state,players[2],{},"test-scenario") end
     elseif key=="invalid" then state.rollDuration=5
     elseif key=="delivery" then

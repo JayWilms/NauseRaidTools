@@ -84,7 +84,13 @@ function S:EditBrowserPick(id,index)
     if self.browserSession~=session.id then self:ResetBrowserDraft() end
     if index then table.remove(self.browserDraft,index)
     elseif #self.browserDraft>=self:ReservationLimit(session,A.me) then return false,"All reservation slots are filled. Remove a pick first."
-    else self.browserDraft[#self.browserDraft+1]=id end
+    else
+        local picks = A.Copy(self.browserDraft)
+        picks[#picks+1] = id
+        local clean,why = self:Items(picks,self:ReservationLimit(session,A.me),session.itemCap)
+        if not clean then return false,why end
+        self.browserDraft = clean
+    end
     return true
 end
 function S:SubmitBrowserDraft()
@@ -308,7 +314,7 @@ function S:RenderBrowser()
     self:SetTextRole(f.remaining,session and session.locked and "attention" or "heading")
     local changed=not equal(self.browserDraft or {},session and session.reserves[A.me] or {})
     local submission=self.pendingRequest and "Submitting" or changed and "Changes Not Submitted" or (session and session.reserves[A.me] and "Submitted" or "Not Submitted")
-    f.status:SetText(self.sessionDiscoveryStatus or self.catalogueError or self.hostCatalogueWaiting or (self.catalogueJobs and "Loading items…" or (not session and "Choose a session to submit reserves." or (self:ColoredText(session.locked and "Locked" or "Open",session.locked and "attention" or "ready").." · "..self:ColoredText(submission,changed and "attention" or (session.reserves[A.me] and "ready" or "muted")).." · Counts include your current selections"))))
+    f.status:SetText(self.sessionDiscoveryStatus or self.catalogueError or self.hostCatalogueWaiting or (self.catalogueJobs and "Loading items…" or (not session and "Choose a session to submit reserves." or (self:ColoredText(session.locked and "Locked" or "Open",session.locked and "attention" or "ready").." · "..self:ColoredText(submission,changed and "attention" or (session.reserves[A.me] and "ready" or "muted"))..(session.itemCap and (" · Max "..session.itemCap.." per item") or " · Counts include your current selections")))))
     self:SetTextRole(f.status,self.catalogueError and "attention" or "body")
     if session and equal(self.browserDraft or {},session.reserves[A.me] or {}) then self.browserOriginal=A.Copy(self.browserDraft or {}) end
     local counts=self:BrowserReserveCounts();self:RenderBrowserNavigation(counts)
@@ -334,7 +340,14 @@ function S:RenderBrowser()
             b.count:SetText(count and tostring(count.total) or "-");self:SetTextRole(b.count,mine>0 and "heading" or "body")
             if mine>0 then b.shade:SetColorTexture(.32,.26,.10,.45) else b.shade:SetColorTexture(1,1,1,(first+i)%2==0 and .045 or .015) end
             local ok,icon=A.Client:Call("C_Item.GetItemIconByID",row.id);b.icon:SetTexture(ok and icon or "Interface/Icons/INV_Misc_QuestionMark")
-            b.add:SetText(mine>0 and "Reserve +1" or "Reserve");b.add:SetEnabled(editable and used<limit);b.remove:SetEnabled(editable and mine>0)
+            local itemCapped = session and session.itemCap and mine>=session.itemCap
+            b.add:SetEnabled(editable and used<limit and not itemCapped)
+            if A.SetControlReason then
+                local reason = itemCapped and self:ItemCapMessage(session.itemCap)
+                    or editable and used>=limit and "All reservation slots are filled. Remove a pick first."
+                A:SetControlReason(b.add, reason)
+            end
+            b.remove:SetEnabled(editable and mine>0)
         end
     end
     f.empty:SetShown(#rows==0)

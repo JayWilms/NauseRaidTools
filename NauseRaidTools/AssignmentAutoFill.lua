@@ -57,9 +57,11 @@ function A:AssignmentAutoFillOptions(stamp,panel,source)
     local groups=rosterGroups(self,source,names)
     if panel=="debuffs" then
         for _,key in ipairs(self.assignmentDebuffOrder) do
-            local row=self:MarkerBoardRow(stamp.board,stamp.scope,"debuff",nil,nil,key,effective,1)
-            options[#options+1]={key=key,kind="debuff",debuff=key,slot=1,label=self.assignmentDebuffDefinitions[key].label,
-                previous=row,enabled=row~=nil,coverage=""}
+            if not self:IsAssignmentJudgement(key) then
+                local row=self:MarkerBoardRow(stamp.board,stamp.scope,"debuff",nil,nil,key,effective,1)
+                options[#options+1]={key=key,kind="debuff",debuff=key,slot=1,label=self.assignmentDebuffDefinitions[key].label,
+                    previous=row,enabled=row~=nil,coverage=""}
+            end
         end
     else
         for _,kind in ipairs(cleanupKinds) do

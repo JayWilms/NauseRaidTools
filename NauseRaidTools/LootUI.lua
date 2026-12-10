@@ -281,8 +281,8 @@ end
 -- Shorten display text only; the original item link and identity stay intact.
 function A:FitTimerItemName(link,measure,width)
     link=type(link)=="string" and link or "Unknown item"
-    local name=(link:match("|h(.-)|h") or link):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
-    local color=link:match("|c(%x%x%x%x%x%x%x%x)")
+    local name=(link:match("|h(.-)|h") or link):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|cn[%w_]+:",""):gsub("|r","")
+    local color=link:match("^(|c%x%x%x%x%x%x%x%x)") or link:match("^(|cn[%w_]+:)")
     local function measured(value)
         measure:SetText(value)
         local ok,size=pcall(measure.GetStringWidth,measure)
@@ -304,7 +304,7 @@ function A:FitTimerItemName(link,measure,width)
         end
         value=name:sub(1,ends[low+1]).."..."
     end
-    return color and ("|c"..color..value.."|r") or value
+    return color and (color..value.."|r") or value
 end
 
 function A:BuildLootTimerUI(u,window,text,button)

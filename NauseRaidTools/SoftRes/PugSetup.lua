@@ -15,9 +15,9 @@ function S:ScopeAllows(session,id)
 end
 local reserve=S.Reserve
 function S:Reserve(session,player,items,source)
-    local clean,why=self:Items(items,self:ReservationLimit(session,player));if not clean then return false,why end
+    local clean,why=self:Items(items,self:ReservationLimit(session,player),session.itemCap);if not clean then return false,why end
     for _,id in ipairs(clean) do if not self:ScopeAllows(session,id) then return false,"Item "..id.." has no known source in this run's selected instances." end end
-    return reserve(self,session,player,items,source)
+    return reserve(self,session,player,clean,source)
 end
 local apply=S.ApplyPreview
 function S:ApplyPreview(session,preview)
@@ -41,6 +41,7 @@ function S:New(owner,id,limit)
     local s,why=new(self,owner,id,limit)
     if s and self.pendingInstances then s.selectedInstances=A.Copy(self.pendingInstances) end
     if s and self.pendingRoleBonuses then s.roleBonuses=A.Copy(self.pendingRoleBonuses) end
+    if s then s.itemCap=self.pendingItemCap end
     return s,why
 end
 local valid=S.ValidSnapshot
@@ -79,6 +80,21 @@ function S:ShowBrowser(...)
 end
 local maxSetupInstances = 50
 local setupRowHeight = 34
+local setupPanelWidth = 580
+local setupListWidth = 536
+local setupTop = 48
+local setupGap = 12
+local reservePanelHeight = 178
+local setupFooterSpace = 56
+local reviewRowHeight = 30
+local reviewPanelHeight = 302
+
+local function setupPanel(parent, height)
+    local panel = S:CreateUIFrame("Frame", nil, parent, "BackdropTemplate")
+    panel:SetSize(setupPanelWidth, height)
+    A:StylePanel(panel)
+    return panel
+end
 local bonusRoles = {{"TANK", "Tanks"}, {"HEALER", "Healers"}}
 
 function S:SetupBonusRole(name)
@@ -118,19 +134,76 @@ function S:OpenSetupBonusMenu(role)
 end
 
 function S:ReviewSetupBonusRole(role)
-    local names, choices = {}, {}
+    if not next(A.roster or {}) then return false, "No players are in the raid roster yet." end
+    self.setup.reviewRole = role
+    if self.setup.playerScroll then self.setup.playerScroll:SetVerticalScroll(0) end
+    self:RenderPugSetup()
+    return true
+end
+
+function S:RenderSetupBonusReview()
+    local f = self.setup
+    local role = f.reviewRole
+    if not role then
+        if f.reviewPanel then f.reviewPanel:Hide() end
+        return
+    end
+
+    if not f.reviewPanel then
+        local panel = setupPanel(f, reviewPanelHeight)
+        panel:SetPoint("TOPLEFT", 20, -setupTop)
+        f.reviewPanel = panel
+        f.reviewTitle = self:UILabel(panel, "", 12, -12, setupListWidth, true)
+        self:UILabel(panel, "Choose who receives this bonus.", 12, -35, setupListWidth)
+        f.reviewEmpty = self:UILabel(panel, "No players are in the raid roster.", 12, -64, setupListWidth)
+        self:SetTextRole(f.reviewEmpty, "muted")
+        f.playerScroll = A:CreateScrollFrame(panel)
+        f.playerScroll:SetPoint("TOPLEFT", 12, -58)
+        f.playerScroll:SetSize(setupListWidth, 182)
+        f.playerContent = self:CreateUIFrame("Frame", nil, f.playerScroll)
+        f.playerContent:SetSize(setupListWidth, 1)
+        f.playerScroll:SetScrollChild(f.playerContent)
+        f.playerRows = {}
+        f.reviewDone = self:UIButton(panel, "Done", 430, -264, 150, function()
+            f.reviewRole = nil
+            self:RenderPugSetup()
+        end, true)
+    end
+
+    local names = {}
     for name in pairs(A.roster or {}) do names[#names + 1] = name end
     table.sort(names)
-    if #names == 0 then return false, "No players are in the raid roster yet." end
-    for _, name in ipairs(names) do
-        local selected = self:SetupBonusRole(name) == role
-        choices[#choices + 1] = {(selected and "[x] " or "[ ] ") .. self:DisplayPlayerName(name), name}
+    for index, name in ipairs(names) do
+        local row = f.playerRows[index]
+        if not row then
+            row = self:UIButton(f.playerContent, "", 0, -(index - 1) * reviewRowHeight, setupListWidth, function()
+                local player = f.playerRows[index].player
+                local currentRole = f.reviewRole
+                if not currentRole or not A.roster[player] then return end
+                self.setupRoleOverrides[player] = self:SetupBonusRole(player) ~= currentRole and currentRole or false
+                self:RenderSetupRoleBonuses()
+            end)
+            local label = row:GetFontString()
+            label:ClearAllPoints()
+            label:SetPoint("LEFT", 34, 0)
+            label:SetPoint("RIGHT", -8, 0)
+            label:SetJustifyH("LEFT")
+            row.check = self:CreateUIFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+            row.check:SetSize(22, 22)
+            row.check:SetPoint("LEFT", 6, 0)
+            row.check:EnableMouse(false)
+            f.playerRows[index] = row
+        end
+        row.player = name
+        row:SetText(self:PlayerText(name))
+        row.check:SetChecked(self:SetupBonusRole(name) == role)
+        row:Show()
     end
-    self:SelectMenu(self.setup.bonus[role].review, choices, function(name)
-        self.setupRoleOverrides[name] = self:SetupBonusRole(name) ~= role and role or false
-        self:RenderSetupRoleBonuses()
-    end)
-    return true
+    for index = #names + 1, #f.playerRows do f.playerRows[index]:Hide() end
+    f.reviewEmpty:SetShown(#names == 0)
+    f.reviewTitle:SetText(role == "TANK" and "Review Tanks" or "Review Healers")
+    self:UpdateListScroll(f.playerScroll, f.playerContent, #names, reviewRowHeight, f.playerScroll:GetVerticalScroll())
+    f.reviewPanel:Show()
 end
 
 function S:RenderSetupRoleBonuses()
@@ -148,8 +221,9 @@ function S:RenderSetupRoleBonuses()
         control.dropdown:SetEnabled(enabled)
         control.dropdown:SetText("+" .. (canAdd and math.min(control.amount, self.maxReserves - limit) or control.amount))
         control.review:SetEnabled(enabled)
-        control.review:SetText(enabled and ("Review players (" .. counts[role] .. ")") or "Review players")
+        control.review:SetText(enabled and ("Review Players (" .. counts[role] .. ")") or "Review Players")
     end
+    if f.reviewRole then self:RenderSetupBonusReview() end
 end
 
 function S:SetupSelectedInstances()
@@ -185,9 +259,11 @@ function S:ConfirmPugSetup()
     if not self.Integer(limit,1,6) then return false,"Choose 1–6 shared reserves per player." end
     self.pendingInstances=selected
     self.pendingRoleBonuses = self:SetupRoleBonuses(limit)
+    self.pendingItemCap = self.setup.itemCap
     local worked,started,message=pcall(choose,self,"SoftRes Run",limit)
     self.pendingInstances=nil
     self.pendingRoleBonuses=nil
+    self.pendingItemCap=nil
     if not worked then self:Print("SoftRes setup could not complete; inspect the active session before retrying.");return false end
     if not started then return false,message end
     self.popupSessions=self.popupSessions or {};self.popupSessions[self.session.id]=true
@@ -234,6 +310,7 @@ end
 
 function S:AddSetupRaid()
     local f = self.setup
+    if not f.addRaid:IsEnabled() then return false, f.addRaid.nrtDisabledReason end
     local index = #self.setupRows + 1
     self.setupRows[index] = false
     self:RenderPugSetup()
@@ -268,10 +345,10 @@ function S:RenderPugSetup()
         if not controls then
             local offset = -(index - 1) * setupRowHeight
             controls = {
-                dropdown = self:UIDropdownButton(f.raidContent, "", 0, offset, 414, function()
+                dropdown = self:UIDropdownButton(f.raidContent, "", 0, offset, 400, function()
                     return self:OpenSetupInstanceMenu(index)
                 end),
-                remove = self:UIButton(f.raidContent, "Remove raid", 424, offset, 126, function()
+                remove = self:UIButton(f.raidContent, "Remove Raid", 410, offset, 126, function()
                     return self:RemoveSetupRaid(index)
                 end),
             }
@@ -288,70 +365,115 @@ function S:RenderPugSetup()
         f.raidControls[index].dropdown:Hide()
         f.raidControls[index].remove:Hide()
     end
-    f.addRaid:SetEnabled(canAdd and selectedCount == #setupRows and selectedCount < maxSetupInstances)
+    local addReason
+    if selectedCount >= maxSetupInstances then
+        addReason = "This run has reached its content limit."
+    elseif not canAdd then
+        addReason = pending > 0 and "More raids can be added once their loot tables are available."
+            or "All available content is already selected."
+    elseif selectedCount < #setupRows then
+        addReason = "Choose content in the existing row first."
+    end
+    f.addRaid:SetEnabled(addReason == nil)
+    A:SetControlReason(f.addRaid, addReason)
     local status = selectedCount .. " selected · " .. available .. " available"
     if pending > 0 then status = status .. " · " .. pending .. " awaiting loot data" end
     f.status:SetText(status)
-    local height = math.max(1, #setupRows * setupRowHeight)
-    f.raidContent:SetHeight(height)
-    local range = math.max(0, height - f.raidScroll:GetHeight())
-    local offset = math.min(f.raidScroll:GetVerticalScroll(), range)
-    f.raidScroll:SetVerticalScroll(offset)
-    if A.RefreshScrollChrome then A:RefreshScrollChrome(f.raidScroll, range, offset) end
+    local visibleHeight = math.max(1, math.min(#setupRows, 4)) * setupRowHeight
+    f.raidScroll:SetHeight(visibleHeight)
+    f.raidPanel:SetHeight(70 + visibleHeight)
+    self:UpdateListScroll(f.raidScroll, f.raidContent, #setupRows, setupRowHeight, f.raidScroll:GetVerticalScroll())
+    f.normalHeight = setupTop + f.raidPanel:GetHeight() + setupGap + reservePanelHeight + setupFooterSpace
+    local reviewing = f.reviewRole ~= nil
+    f:SetHeight(reviewing and setupTop + reviewPanelHeight + 16 or f.normalHeight)
+    f.raidPanel:SetShown(not reviewing)
+    f.reservePanel:SetShown(not reviewing)
+    f.footer:SetShown(not reviewing)
+    self:RenderSetupBonusReview()
 end
 function S:ShowPugSetup(limit)
     local ok,why=self:CanChooseRun();if not ok then self:Print(why);return false,why end
     if not self.setup then
-        local f=S:CreateUIFrame("Frame","NausePugSetup",UIParent,"BasicFrameTemplateWithInset");self.setup=f
-        f.normalHeight = 490
-        f:SetSize(620,f.normalHeight);f:SetPoint("CENTER");f:SetFrameStrata("DIALOG");f:SetClampedToScreen(true)
-        if f.TitleText then f.TitleText:SetText("Nause Raid Tools - SR Setup") end
-        table.insert(UISpecialFrames,"NausePugSetup")
-        local function label(y) local l=f:CreateFontString(nil,"OVERLAY","GameFontNormal");l:SetPoint("TOPLEFT",20,y);l:SetWidth(575);l:SetJustifyH("LEFT");return l end
-        label(-40):SetText("Choose raids or Ragefire Chasm. Reserves are shared across selected instances.")
-        f.status=label(-69);f.status:SetHeight(28)
-        local function button(text,x,y,w,fn)
-            local b=S:CreateUIFrame("Button",nil,f,"UIPanelButtonTemplate");b:SetSize(w,25);b:SetPoint("TOPLEFT",x,y);b:SetText(text)
-            b:SetScript("OnClick",function() local yes,message=fn();if message then S:Print(message) end;S:RenderPugSetup() end);return b
-        end
-        label(-106):SetText("Raids and Ragefire Chasm")
-        f.raidScroll = self:CreateUIFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-        f.raidScroll:SetPoint("TOPLEFT", 20, -135)
-        f.raidScroll:SetSize(550, 165)
+        local f = self:CreateUIFrame("Frame", "NausePugSetup", UIParent, "BasicFrameTemplateWithInset")
+        self.setup = f
+        f:SetWidth(620)
+        f:SetPoint("CENTER")
+        f:SetFrameStrata("DIALOG")
+        f:SetClampedToScreen(true)
+        table.insert(UISpecialFrames, "NausePugSetup")
+
+        local content = setupPanel(f, 70 + setupRowHeight)
+        f.raidPanel = content
+        content:SetPoint("TOPLEFT", 20, -setupTop)
+        self:UILabel(content, "Raid Content", 12, -14, 220, true)
+        f.status = self:UILabel(content, "", 12, -43, setupListWidth)
+        self:SetTextRole(f.status, "muted")
+        f.raidScroll = A:CreateScrollFrame(content)
+        f.raidScroll:SetPoint("TOPLEFT", 12, -62)
+        f.raidScroll:SetSize(setupListWidth, setupRowHeight)
         f.raidContent = self:CreateUIFrame("Frame", nil, f.raidScroll)
-        f.raidContent:SetSize(550, setupRowHeight)
+        f.raidContent:SetSize(setupListWidth, setupRowHeight)
         f.raidScroll:SetScrollChild(f.raidContent)
         f.raidControls = {}
-        f.addRaid = self:UIButton(f, "Add raid", 321, -98, 134, function() return self:AddSetupRaid() end)
-        button("Refresh",465,-98,105,function() S:RefreshPugSetup();return true end)
-        f:HookScript("OnHide", function()
-            local menu = A.ui and A.ui.settingsDropdown
-            local owner = menu and menu.owner
-            if owner and (owner:GetParent() == f or owner:GetParent() == f.raidContent) then
-                A:CloseSettingsDropdown()
-            end
+        f.addRaid = self:UIButton(content, "Add Raid", 350, -10, 108, function() return self:AddSetupRaid() end)
+        self:UIButton(content, "Refresh", 468, -10, 100, function() self:RefreshPugSetup() end)
+
+        local reserves = setupPanel(f, reservePanelHeight)
+        f.reservePanel = reserves
+        reserves:SetPoint("TOPLEFT", content, "BOTTOMLEFT", 0, -setupGap)
+        self:UILabel(reserves, "Reserve Limits", 12, -12, 220, true)
+        self:UILabel(reserves, "Total Reserves per Player (1–6)", 12, -40, 330)
+        f.limit = self:CreateUIFrame("EditBox", nil, reserves, "InputBoxTemplate")
+        f.limit:SetSize(60, 26)
+        f.limit:SetPoint("TOPLEFT", 350, -34)
+        f.limit:SetAutoFocus(false)
+        f.limit:SetNumeric(true)
+        f.limit:SetMaxLetters(1)
+        f.limit:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
+        f.limit:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
+        self:UILabel(reserves, "Max Reserves per Item", 12, -74, 330)
+        f.itemCapButton = self:UIDropdownButton(reserves, "", 350, -68, 218, function()
+            local choices = {{"Use Player's Total", false}}
+            for cap = 1, self.maxReserves do choices[#choices + 1] = {tostring(cap), cap} end
+            self:SelectMenu(f.itemCapButton, choices, function(cap)
+                f.itemCap = cap or nil
+                f.itemCapButton:SetText(cap and tostring(cap) or "Use Player's Total")
+            end)
         end)
-        label(-321):SetText("Shared reserves per player (1-6):")
-        f.limit=S:CreateUIFrame("EditBox",nil,f,"InputBoxTemplate");f.limit:SetSize(40,24);f.limit:SetPoint("TOPLEFT",360,-316);f.limit:SetAutoFocus(false);f.limit:SetNumeric(true);f.limit:SetMaxLetters(1)
         f.bonus = {}
         for index, entry in ipairs(bonusRoles) do
             local role, title = entry[1], entry[2]
-            local y = -350 - (index - 1) * 32
-            local check = self:CreateUIFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+            local y = -104 - (index - 1) * 34
+            local check = self:CreateUIFrame("CheckButton", nil, reserves, "UICheckButtonTemplate")
             check:SetSize(24, 24)
-            check:SetPoint("TOPLEFT", 20, y)
-            self:UILabel(f, title, 49, y - 4, 76, false)
-            local dropdown = self:UIDropdownButton(f, "+1", 130, y, 75, function() return self:OpenSetupBonusMenu(role) end)
-            local review = self:UIButton(f, "Review players", 215, y, 165, function() return self:ReviewSetupBonusRole(role) end)
+            check:SetPoint("TOPLEFT", 12, y)
+            self:UILabel(reserves, title, 42, y - 5, 240)
+            local dropdown = self:UIDropdownButton(reserves, "+1", 318, y, 92, function() return self:OpenSetupBonusMenu(role) end)
+            local review = self:UIButton(reserves, "Review Players", 420, y, 148, function() return self:ReviewSetupBonusRole(role) end)
             f.bonus[role] = {check = check, dropdown = dropdown, review = review, amount = 1}
-            check:SetScript("OnClick", function() S:RenderSetupRoleBonuses() end)
+            check:SetScript("OnClick", function() self:RenderSetupRoleBonuses() end)
         end
-        f.limit:SetScript("OnTextChanged", function() S:RenderSetupRoleBonuses() end)
-        f.confirm=button("Confirm and open reservations",20,-440,360,function() return S:ConfirmPugSetup() end)
-        f.confirm:ClearAllPoints();f.confirm:SetPoint("BOTTOMLEFT",20,25)
-        f.cancel=button("Cancel",400,-440,195,function() f:Hide();return true end)
-        f.cancel:ClearAllPoints();f.cancel:SetPoint("BOTTOMLEFT",400,25)
+        f.limit:SetScript("OnTextChanged", function() self:RenderSetupRoleBonuses() end)
+
+        local footer = self:CreateUIFrame("Frame", nil, f)
+        f.footer = footer
+        footer:SetPoint("BOTTOMLEFT", 20, 16)
+        footer:SetSize(setupPanelWidth, 26)
+        f.resume = self:UIButton(footer, "Resume Saved Session", 0, 0, 188, function() return self:Command("resume") end)
+        f.cancel = self:UIButton(footer, "Cancel", 280, 0, 100, function() f:Hide() end)
+        f.confirm = self:UIButton(footer, "Open Reservations", 390, 0, 190, function() return self:ConfirmPugSetup() end, true)
+        f:HookScript("OnHide", function()
+            local menu = A.ui and A.ui.settingsDropdown
+            local owner = menu and menu.owner
+            while owner and owner ~= f do owner = owner:GetParent() end
+            if owner then A:CloseSettingsDropdown() end
+        end)
     end
+    self.setup.TitleText:SetText("Soft Reserve Setup")
+    self.setup.reviewRole = nil
+    self.setup.itemCap = nil
+    self.setup.itemCapButton:SetText("Use Player's Total")
+    self.setup.resume:SetShown(not self.testSetup)
     self.setupRows = {false}
     self.setupRoleOverrides = {}
     for _, control in pairs(self.setup.bonus) do

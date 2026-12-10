@@ -2,11 +2,11 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current testing build: 0.12.0-alpha.127**, protocol 19. SoftRes is now bundled: one addon folder and one version number.
+**Current testing build: 0.12.0-alpha.129**, protocol 19. SoftRes is now bundled: one addon folder and one version number.
 
 ## Download and install
 
-[Download alpha.127](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-alpha.127-install.zip)
+[Download alpha.129](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-alpha.129-install.zip)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
@@ -16,6 +16,13 @@ Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments 
 SoftRes includes Ragefire Chasm loot. Barrow Deeps, Hyjal Summit and Onyxia’s Lair are listed as Loot table pending. The host shares the selected catalogue with members.
 
 LC settings remain in NauseRaidToolsDB. SoftRes retains NauseSoftReserveDB and its data format. WoW does not automatically transfer the old companion's SavedVariables file; retain it if historical data needs a one-time manual transfer.
+
+## Patch notes
+
+### 0.12.0-alpha.129
+
+- Added Paladin Judgement assignments for Wisdom, Light and the Crusader.
+- Boss Judgements inherit Raid-Wide assignments and can be overridden for individual encounters.
 
 ## Commands
 

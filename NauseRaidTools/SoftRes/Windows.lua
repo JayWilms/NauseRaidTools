@@ -159,12 +159,7 @@ end)
 local setup=S.ShowPugSetup
 function S:ShowPugSetup(limit)
     if not self.session then
-        local ok,why=setup(self,limit)
-        if ok then
-            if self.setup.TitleText then self.setup.TitleText:SetText("Nause Raid Tools - SR Setup") end
-            if not self.setup.resume then self.setup.resume=button(self.setup,"Resume saved session",20,-480,230,function() return S:Command("resume") end) end
-        end
-        return ok,why
+        return setup(self,limit)
     end
     if not self:IsHost() then return false,"Only the hosting raid leader can open SoftRes Setup." end
     if self.setup then self.setup:Hide() end

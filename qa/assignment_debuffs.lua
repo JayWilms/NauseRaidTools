@@ -12,10 +12,10 @@ local function select(control,value)
 end
 local function row(key) return a:MarkerBoardRow(a:SimpleAssignmentBoard(),"raid","debuff",nil,nil,key) end
 f.tabs.debuffs:GetScript("OnClick")()
-check(#f.tables.debuffs==6 and f.tables.debuffs[1]:IsShown() and f.headings[1]:GetText()=="Debuff","debuff table missing")
+check(#f.tables.debuffs==9 and f.tables.debuffs[1]:IsShown() and f.headings[1]:GetText()=="Debuff","debuff table missing")
 check(row("elements").player=="TestWarlock01-Practice" and row("recklessness").player=="TestWarlock02-Practice","practice curse seed wrong")
 check(row("faerieFire").player=="TestDruid01-Practice" and row("exposeArmor").player=="TestRogue01-Practice","practice armor seed wrong")
-local expected={elements="WARLOCK",recklessness="WARLOCK",weakness="WARLOCK",tongues="WARLOCK",faerieFire="DRUID",exposeArmor="ROGUE"}
+local expected={elements="WARLOCK",recklessness="WARLOCK",weakness="WARLOCK",tongues="WARLOCK",faerieFire="DRUID",exposeArmor="ROGUE",judgementWisdom="PALADIN",judgementLight="PALADIN",judgementCrusader="PALADIN"}
 for i,key in ipairs(a.assignmentDebuffOrder) do
  local def=a.assignmentDebuffDefinitions[key];local visual=f.tables.debuffs[i]
  check(def.provider==expected[key] and visual.label:GetText()==def.label and def.icon:find("Interface/Icons/",1,true),"debuff label/icon missing")
@@ -45,7 +45,8 @@ local copy=a:EditedAssignmentPlan(a:SimpleAssignmentBoard(),"copyEncounter",{nam
 check(copy~=nil,"raid defaults containing debuffs cannot copy to encounter")
 for _,v in ipairs(copy.rows) do if v.kind=="debuff" then check(v.encounter=="raid","debuff copied into boss scope") end end
 select(f.encounter,"e1")
-check(not f.tabs.debuffs:IsShown() and not f.tabs.buffs:IsShown() and f.panel=="tanks","whole-raid tabs visible on boss")
+check(f.tabs.debuffs:IsShown() and not f.tabs.buffs:IsShown() and f.panel=="debuffs","boss Debuffs tab missing")
+check(not f.tables.debuffs[1]:IsShown() and f.tables.debuffs[7]:IsShown(),"boss should show only Judgements")
 check(not a:SetSimpleAssignmentCell({kind="debuff",debuff="elements"},"player","TestWarlock02-Practice"),"boss scope accepted debuff")
 select(f.encounter,"raid");f.tabs.debuffs:GetScript("OnClick")()
 check(f.tabs.debuffs:IsShown() and f.tables.debuffs[1]:IsShown(),"debuff tab did not return")
@@ -55,5 +56,29 @@ check(mine.elements and mine.weakness and not mine.faerieFire,"personal popup di
 a.me="Lead-Realm"
 local bad=a:AssignmentPlan(a:SimpleAssignmentBoard());for _,v in ipairs(bad.rows) do if v.kind=="debuff" then v.encounter="e1";break end end
 check(not a:CleanAssignmentPlan(bad),"saved boss-specific debuff accepted")
+local wisdom={kind="debuff",debuff="judgementWisdom"}
+local light={kind="debuff",debuff="judgementLight"}
+local crusader={kind="debuff",debuff="judgementCrusader"}
+local p1,p2,p3="TestPaladin01-Practice","TestTank02-Practice","TestHealer02-Practice"
+check(#f.tables.debuffs[7].controls==1,"Judgements should have one assigned Paladin")
+check(a:SetSimpleAssignmentCell(wisdom,"player",p1),"could not set raid-wide Wisdom")
+check(not a:SetSimpleAssignmentCell(light,"player",p1),"duplicate raid-wide Judgement accepted")
+check(a:SetSimpleAssignmentCell(light,"player",p2),"could not set raid-wide Light")
+select(f.encounter,"e1")
+local function bossJudgement(key)
+ return a:MarkerBoardRow(a:SimpleAssignmentBoard(),"e1","debuff",nil,nil,key)
+end
+check(bossJudgement(wisdom.debuff).encounter=="raid","boss did not inherit Wisdom")
+check(not a:SetSimpleAssignmentCell(wisdom,"player",p2),"boss override conflicted with inherited Light")
+check(a:SetSimpleAssignmentCell(wisdom,"player",p3),"could not override Wisdom for the boss")
+check(a:SetSimpleAssignmentCell(crusader,"player",p1),"Paladin replaced on Wisdom should be free for Crusader")
+check(row(wisdom.debuff).player==p1 and bossJudgement(wisdom.debuff).player==p3,"override changed raid-wide Wisdom")
+local announcement=table.concat(a:AssignmentAnnouncementLines(a:SimpleAssignmentBoard(),"e1","debuffs","changes")," ")
+check(announcement:find("Judgement of Wisdom",1,true) and announcement:find("Judgement of the Crusader",1,true)
+ and not announcement:find("Judgement of Light",1,true),"boss changes should include only changed Judgements")
+check(a:CleanAssignmentPlan(a.Decode(a.Encode(a:AssignmentPlan(a:SimpleAssignmentBoard()))))~=nil,"Judgements failed the wire roundtrip")
+check(a:SetSimpleAssignmentCell(crusader,"player",""),"could not clear Crusader")
+select(f.tables.debuffs[7].controls[1],"@inherit")
+check(bossJudgement(wisdom.debuff).encounter=="raid","could not restore raid-wide Wisdom")
 check(live.revision==revision and #a.sent==sent,"practice debuffs wrote/sent live state")
 print("Debuff assignments: "..count.." checks passed; whole raid, classes, backups, local practice, targets, persistence and copying")

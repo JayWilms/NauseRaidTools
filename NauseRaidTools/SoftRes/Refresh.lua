@@ -51,8 +51,8 @@ function S:Render()
         if previous[key]~=value then previous[key]=value;fn() end
     end
     local roster=A.Encode(A.roster or {})
-    paint("browser",identity..signature(s,{"locked","limit","reserves","selectedInstances"})..tostring(self.catalogueRevision),function() if self.browser then self:RenderBrowser() end end)
-    paint("setup",identity..tostring(self.rosterFilter)..":"..tostring(self.catalogueRevision)..signature(s,{"locked","limit","reserves","selectedInstances","raidName","owner"})..roster..consumedSignature(s)..tostring(self:IsHost())..tostring(s and s.round~=nil),function() self:RenderSessionSetup() end)
+    paint("browser",identity..signature(s,{"locked","limit","itemCap","reserves","selectedInstances"})..tostring(self.catalogueRevision),function() if self.browser then self:RenderBrowser() end end)
+    paint("setup",identity..tostring(self.rosterFilter)..":"..tostring(self.catalogueRevision)..signature(s,{"locked","limit","itemCap","reserves","selectedInstances","raidName","owner"})..roster..consumedSignature(s)..tostring(self:IsHost())..tostring(s and s.round~=nil),function() self:RenderSessionSetup() end)
     paint("import",identity..tostring(s and s.revision)..tostring(self:IsHost()),function() if self.importUI and self.importUI:IsShown() then self:RenderImport() end end)
     local r=s and s.round
     local round=identity..tostring(r and r.epoch)..":"..tostring(r and #r.attempts)..":"..tostring(r and r.closed)..":"..tostring(r and r.best)

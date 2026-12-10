@@ -59,7 +59,12 @@ A.assignmentTranqSize=4
 function A:TranqPosition(row)
     return (row.slot-row.marker)/8+1
 end
+function A:IsAssignmentJudgement(debuff)
+    local definition=self.assignmentDebuffDefinitions and self.assignmentDebuffDefinitions[debuff]
+    return definition and definition.judgement==true
+end
 function A:AssignmentSlotKey(row)
+    if row.kind=="debuff" and self:IsAssignmentJudgement(row.debuff) then return "judgement:"..row.debuff end
     local class=row.kind=="buff" and self:AssignmentBuffClass(row.target)
     if class then return "buff:"..row.buff..":"..class end
     if row.kind=="tranq" and row.slot>8 then return "tranq:"..row.marker..":"..row.slot end
@@ -91,7 +96,9 @@ function A:ValidAssignmentRow(row)
     if r.targetPlayer~="" and (not r.targetPlayer:find("%S") or (r.kind~="dispel" and r.kind~="decurse") or r.marker~=0 or r.link~=0 or r.slot>4) then return false end
     if r.kind=="debuff" then
         return r.role=="debuff" and self.assignmentDebuffDefinitions and self.assignmentDebuffDefinitions[r.debuff]~=nil
-            and r.encounter=="raid" and r.marker==0 and r.slot==1 and r.link==0 and r.buff=="" and r.targetPlayer==""
+            and (r.encounter=="raid" or self:IsAssignmentJudgement(r.debuff))
+            and (not self:IsAssignmentJudgement(r.debuff) or r.backup=="")
+            and r.marker==0 and r.slot==1 and r.link==0 and r.buff=="" and r.targetPlayer==""
     end
     if r.debuff~="" then return false end
     if r.kind=="buff" then
@@ -201,8 +208,13 @@ function A:CleanAssignmentPlan(value)
         local visible={};for _,r in ipairs(plan.rows) do if r.encounter=="raid" then visible[self:AssignmentSlotKey(r)]=true end end
         if scope~="raid" then for _,r in ipairs(plan.rows) do if r.encounter==scope then visible[self:AssignmentSlotKey(r)]=true end end end
         local count=0;for _ in pairs(visible) do count=count+1 end;if count>120 then return end
-        local players={}
+        local players,judges={},{}
         for _,row in ipairs(self:EffectiveAssignments(scope,plan)) do
+            if row.kind=="debuff" and self:IsAssignmentJudgement(row.debuff) and row.player~="" then
+                local player=row.player:lower()
+                if judges[player] then return end
+                judges[player]=true
+            end
             if row.kind=="interrupt" and row.marker~=0 and row.player~="" then
                 players[row.marker]=players[row.marker] or {}
                 local rotation=row.rotation or 1;local prior=players[row.marker][row.player]
@@ -323,7 +335,8 @@ function A:EditedAssignmentPlan(b,op,row,id)
         local copies,map,slotCopies={},{},{}
         if plan.kickTargets[id] then plan.kickTargets[key]=self.Copy(plan.kickTargets[id]) end
         for _,v in ipairs(self:EffectiveAssignments(id,b)) do
-            if v.kind~="debuff" and not (v.kind=="buff" and self:AssignmentBuffClass(v.target)) then
+            if (v.kind~="debuff" or self:IsAssignmentJudgement(v.debuff) and v.encounter~="raid")
+                and not (v.kind=="buff" and self:AssignmentBuffClass(v.target)) then
                 local c=self.Copy(v);c.id=plan.nextRow;plan.nextRow=plan.nextRow+1;c.encounter=key;map[v.id]=c.id;slotCopies[self:AssignmentSlotKey(v)]=c.id;copies[#copies+1]=c
             end
         end
@@ -486,7 +499,7 @@ function A:AssignmentAnnouncementLines(board,scope,panel,mode)
     end
     local function included(row)
         if row.player=="" or row.removed then return false end
-        if scope~="raid" and (row.kind=="buff" or row.kind=="debuff") then return false end
+        if scope~="raid" and (row.kind=="buff" or row.kind=="debuff" and not self:IsAssignmentJudgement(row.debuff)) then return false end
         if mode=="changes" then return changed(row) end
         if panel=="buffs" then return row.kind=="buff" end
         if panel=="debuffs" then return row.kind=="debuff" end

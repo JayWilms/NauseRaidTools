@@ -26,7 +26,7 @@ end
 local spiritEffect={label="Divine Spirit",provider="PRIEST",icon="Interface/Icons/Spell_Holy_DivineSpirit",
     nameIDs={14752,27681},ids={14752,14818,14819,27841,27681}}
 A.assignmentBuffDefinitions.spirit={label=raidBuffLabels.spirit,provider=spiritEffect.provider,icon=spiritEffect.icon,effect=spiritEffect}
-A.assignmentDebuffOrder={"elements","recklessness","weakness","tongues","faerieFire","exposeArmor"}
+A.assignmentDebuffOrder={"elements","recklessness","weakness","tongues","faerieFire","exposeArmor","judgementWisdom","judgementLight","judgementCrusader"}
 A.assignmentDebuffDefinitions={
     elements={label="Curse of the Elements",provider="WARLOCK",icon="Interface/Icons/Spell_Shadow_ChillTouch"},
     recklessness={label="Curse of Recklessness",provider="WARLOCK",icon="Interface/Icons/Spell_Shadow_UnholyStrength"},
@@ -34,6 +34,9 @@ A.assignmentDebuffDefinitions={
     tongues={label="Curse of Tongues",provider="WARLOCK",icon="Interface/Icons/Spell_Shadow_CurseOfTounges"},
     faerieFire={label="Faerie Fire",provider="DRUID",icon="Interface/Icons/Spell_Nature_FaerieFire"},
     exposeArmor={label="Expose Armor",provider="ROGUE",icon="Interface/Icons/Ability_Warrior_Riposte"},
+    judgementWisdom={label="Judgement of Wisdom",provider="PALADIN",icon="Interface/Icons/Spell_Holy_RighteousnessAura",judgement=true},
+    judgementLight={label="Judgement of Light",provider="PALADIN",icon="Interface/Icons/Spell_Holy_HealingAura",judgement=true},
+    judgementCrusader={label="Judgement of the Crusader",provider="PALADIN",icon="Interface/Icons/Spell_Holy_HolySmite",judgement=true},
 }
 local function clean(value,max,empty) return type(value)=="string" and #value<=max and (empty or value:find("%S")) and not value:find("[|%c]") end
 local function coverage(value) return A:ValidAssignmentCoverage(value) end
@@ -150,7 +153,9 @@ function A:EditMarkerBoardCell(plan,cell)
     if groupJob and (type(cell.slot)~="number" or cell.slot%1~=0 or cell.slot<1 or cell.slot>(groupJob.enemy and 1 or 4)) then return false end
     local exists=scope=="raid";for _,enc in ipairs(plan.encounters) do if enc.id==scope then exists=true end end
     if not exists then return false end
-    if (kind=="debuff" or kind=="buff") and scope~="raid" then return false end
+    local judgement=kind=="debuff" and self:IsAssignmentJudgement(cell.debuff)
+    if scope~="raid" and (kind=="buff" or kind=="debuff" and not judgement) then return false end
+    if judgement and field~="player" then return false end
     if field~="player" and field~="backup" and field~="coverage" and field~="target" then return false end
     if field=="target" then
         if not groupJob or groupJob.enemy or not clean(cell.value,100,true) or (cell.value~="" and not cell.value:find("%S")) then return false end
@@ -640,6 +645,7 @@ function A:SetSimpleAssignmentCell(cell,field,value,stamp)
     else ok=self:EditAssignment("boardCell",request) end
     if not ok then
         self:Print(cell.kind=="interrupt" and "Each kick position needs a different eligible player." or cell.kind=="buff" and cell.slot and "Use a different paladin for each blessing on the same class, including backups."
+            or cell.kind=="debuff" and self:IsAssignmentJudgement(cell.debuff) and "A Paladin can maintain only one Judgement per fight. Check the raid defaults and boss overrides."
             or "Could not assign that player. The assigned player and backup must be different; refresh if the raid changed.")
     end
     self:RenderAssignments();return ok==true
@@ -662,7 +668,8 @@ function A:RestoreSimpleAssignmentDefault(cell,stamp)
         local plan=self:EditedAssignmentPlan(b,"remove",nil,row.id)
         if plan then plan.owner=b.owner;plan.epoch=b.epoch;plan.revision=b.revision+1;self.assignmentPracticeBoard=plan;ok=true end
     else ok=self:EditAssignment("remove",nil,row.id) end
-    if not ok then self:Print("Could not restore this duty. Review linked healer jobs and refresh the assignments.") end
+    if not ok then self:Print(self:IsAssignmentJudgement(cell.debuff) and "Could not restore the raid-wide Judgement. A Paladin can maintain only one Judgement per fight."
+        or "Could not restore this duty. Review linked healer jobs and refresh the assignments.") end
     self:RenderAssignments();return ok
 end
 
@@ -1310,7 +1317,7 @@ function A:BuildAssignmentsUI(u,window,text,button,edit)
         local def=self.assignmentDebuffDefinitions[key];local row=rowBase(i);row.debuff=key
         row.icon:SetTexture(def.icon);row.label:SetWidth(270);row.label:SetText(def.label)
         row.controls[1]=member(row,{kind="debuff",debuff=key},"player",320,245)
-        row.controls[2]=member(row,{kind="debuff",debuff=key},"backup",578,254)
+        if not def.judgement then row.controls[2]=member(row,{kind="debuff",debuff=key},"backup",578,254) end
         f.tables.debuffs[i]=row
     end
     for _,kind in ipairs({"dispel","decurse","purge"}) do
@@ -1409,7 +1416,7 @@ function A:RenderAssignments()
     self:RefreshAssignmentBackups(true)
     local u=self.ui;if not u or not u.assignments then return end
     local f=u.assignments;local b=self:SimpleAssignmentBoard();local scope=self:SimpleAssignmentScope();local editable=self:CanEditSimpleAssignments()
-    if scope~="raid" and (f.panel=="buffs" or f.panel=="debuffs") then f.panel="tanks";f.scroll:SetVerticalScroll(0) end
+    if scope~="raid" and f.panel=="buffs" then f.panel="tanks";f.scroll:SetVerticalScroll(0) end
     if u.assignmentAdvanced:IsShown() then self:RenderAdvancedAssignments() end
     local leader=self:CanEditAssignments() and self:AssignmentLeader()==self.me
     local chooser=u.assignmentChooser
@@ -1547,7 +1554,7 @@ function A:RenderAssignments()
                 local color=value and value.targetPlayer~="" and self:AssignmentPlayerColor(value.targetPlayer,f.practice)
                 row.coverage:GetFontString():SetTextColor(color and color.r or .9,color and color.g or .91,color and color.b or .93)
             end
-            local show=panel==activePanel
+            local show=panel==activePanel and (panel~="debuffs" or scope=="raid" or self:IsAssignmentJudgement(row.debuff))
             if row.targets then row.targets:SetEnabled(show and canEditBlessingTargets) end
             if show and row.buffStatus then
                 local job=row.targets and self:BlessingDisplayJob(b,row.buff,f.buffClass,effective,row.blessingChoices,row.blessingField)
@@ -1587,7 +1594,7 @@ function A:RenderAssignments()
     end
     local titles
     if groupView then titles={{"Job",20,170},{"Healer",220,210},{"Groups",448,140},{"Backup",606,164},{"Remove",790,62}}
-    elseif f.panel=="debuffs" then titles={{"Debuff",20,300},{"Player",340,245},{"Backup",598,254}}
+    elseif f.panel=="debuffs" then titles={{scope=="raid" and "Debuff" or "Judgement",20,300},{"Player",340,245},scope=="raid" and {"Backup",598,254} or nil}
     elseif f.panel=="buffs" then titles={{"Buff",20,170},{"Primary",224,190},{"Backup",422,190}}
     elseif f.panel=="cleanup" then
         titles={{f.panel=="buffs" and "Buff" or "Job",20,170},{"Player",220,210},{f.panel=="buffs" and "Groups" or "Target",448,f.panel=="buffs" and 140 or 200},{"Backup",f.panel=="buffs" and 606 or 666,f.panel=="buffs" and 240 or 180}}
@@ -1595,9 +1602,9 @@ function A:RenderAssignments()
     elseif f.panel=="cc" then titles={{"Target",20,90},{"Banishes",120,238},{"Sheeps",367,238},{"Tranqs",614,238}}
     else titles={{"Target",20,90},{"Tank",120,238},{"Healer 1",367,238},{"Healer 2",614,238}} end
     for i,labelControl in ipairs(f.headings) do local title=titles[i];labelControl:SetShown(title~=nil);if title then labelControl:SetText(title[1]);labelControl:ClearAllPoints();labelControl:SetPoint("TOPLEFT",title[2],-sheetTop+23);labelControl:SetWidth(title[3]) end end
-    local tabCount=scope=="raid" and 6 or 4;local tabWidth=(860-(tabCount-1)*10)/tabCount;local position=0
+    local tabCount=scope=="raid" and 6 or 5;local tabWidth=(860-(tabCount-1)*10)/tabCount;local position=0
     for _,key in ipairs({"buffs","debuffs","tanks","kicks","cc","cleanup"}) do
-        local tab=f.tabs[key];local shown=(key~="buffs" and key~="debuffs") or scope=="raid";tab:SetShown(shown)
+        local tab=f.tabs[key];local shown=key~="buffs" or scope=="raid";tab:SetShown(shown)
         if shown then tab:ClearAllPoints();tab:SetPoint("TOPLEFT",20+position*(tabWidth+10),-120);tab:SetWidth(tabWidth);position=position+1 end
         tab:SetBackdropBorderColor(key==f.panel and .8 or .26,key==f.panel and .64 or .28,key==f.panel and .25 or .31,1)
     end
@@ -1606,7 +1613,7 @@ function A:RenderAssignments()
     local template=b and (NauseRaidToolsDB.assignmentTemplates or {})[b.raidName]
     local savedState=template and samePlan(self:AssignmentPlan(b),self:CleanAssignmentPlan(template))
     local hint=f.practice and "Practice only. " or (b and b.test and "Shared test. End Test restores your raid setup. ") or (savedState and "Shared automatically. Saved for reuse. " or "Shared automatically. Save Raid keeps a reusable copy. ")
-    hint=hint..(groupView and "Add healers for individual groups, group pairs or the Whole Raid. Bosses inherit these rows until overridden." or f.panel=="debuffs" and "Class-filtered assignments. A Warlock can maintain one curse per target."
+    hint=hint..(groupView and "Add healers for individual groups, group pairs or the Whole Raid. Bosses inherit these rows until overridden." or f.panel=="debuffs" and "Class-filtered assignments. A Warlock can maintain one curse per target. A Paladin can maintain one Judgement per fight."
         or f.panel=="kicks" and "Take turns in the listed order. Warlock kicks require a Felhunter with Spell Lock."
         or f.panel=="cc" and "Banishes: Warlocks. Sheeps: Mages. Tranqs: Hunters."
         or (f.panel=="buffs" and "Intellect, Fortitude, Spirit and Gift cover the raid. For blessings, choose a Paladin, select Target Classes, then Apply."

@@ -34,6 +34,24 @@ local function reservedProviders(addon,board,row,field)
     reserved[row[otherField]:lower()]=true
     local blessing=row.kind=="buff" and addon:AssignmentBuffClass(row.target)
     local curse=field=="player" and row.kind=="debuff" and addon.assignmentDebuffDefinitions[row.debuff].provider=="WARLOCK"
+    if field=="player" and row.kind=="debuff" and addon:IsAssignmentJudgement(row.debuff) then
+        local scopes={row.encounter}
+        if row.encounter=="raid" then
+            for _,encounter in ipairs(board.encounters) do scopes[#scopes+1]=encounter.id end
+        end
+        for _,scope in ipairs(scopes) do
+            local effective=addon:EffectiveAssignments(scope,board)
+            local applies=false
+            for _,other in ipairs(effective) do if other.id==row.id then applies=true;break end end
+            if applies then
+                for _,other in ipairs(effective) do
+                    if other.id~=row.id and other.kind=="debuff" and addon:IsAssignmentJudgement(other.debuff) then
+                        reserved[other.player:lower()]=true
+                    end
+                end
+            end
+        end
+    end
     if blessing or curse or row.kickOrder or row.kind=="tranq" then
         for _,other in ipairs(board.rows) do
             if other.id~=row.id then

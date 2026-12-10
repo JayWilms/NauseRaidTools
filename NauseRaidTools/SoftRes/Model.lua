@@ -11,6 +11,7 @@ function S:ReservationLimit(session, player)
 end
 function S:ReservationSummary(session)
     local text = session.limit .. " reserves per player"
+    if session.itemCap then text = text .. " | Max " .. session.itemCap .. " per item" end
     local policy = session.roleBonuses
     if policy and policy.TANK then text = text .. " | Selected tanks: " .. (session.limit + policy.TANK) end
     if policy and policy.HEALER then text = text .. " | Selected healers: " .. (session.limit + policy.HEALER) end
@@ -31,12 +32,20 @@ function S:ValidRoleBonuses(session)
     end
     return true
 end
-function S:Items(items, limit)
+function S:ItemCapMessage(cap)
+    return "You can reserve the same item at most " .. cap .. (cap == 1 and " time." or " times.")
+end
+function S:Items(items, limit, itemCap)
     if type(items)~="table" or #items>limit then return nil,"Reservation limit exceeded." end
     local result,count={},0
+    local quantities = itemCap and {}
     for k,v in pairs(items) do
         count=count+1
         if not integer(k,1,#items) or not integer(v,1,2147483647) then return nil,"Invalid item IDs." end
+        if quantities then
+            quantities[v] = (quantities[v] or 0) + 1
+            if quantities[v] > itemCap then return nil,self:ItemCapMessage(itemCap) end
+        end
         result[k]=v
     end
     if count~=#items then return nil,"Invalid reservation list." end
@@ -48,7 +57,7 @@ function S:New(owner, id, limit)
 end
 function S:Reserve(session, player, items, source)
     if session.locked then return false,"Reservations are locked." end
-    local clean,why=self:Items(items,self:ReservationLimit(session,player))
+    local clean,why=self:Items(items,self:ReservationLimit(session,player),session.itemCap)
     if not clean then return false,why end
     if not session.reserves[player] then
         local n=0;for _ in pairs(session.reserves) do n=n+1 end

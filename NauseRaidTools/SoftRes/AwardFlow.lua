@@ -28,6 +28,9 @@ function S:AmendAward(id,revision,target,reason)
         if h.tier=="SR" and (not h.eligible[target] or reserveCount(s,target,h.item)<1) then return false,"Corrected winner has no remaining SR for this item." end
     end
     if h.consumed and #(s.reserves[h.winner] or {})>=self:ReservationLimit(s,h.winner) then return false,"Restoring the original winner's SR would exceed the current reservation limit." end
+    if h.consumed and s.itemCap and reserveCount(s,h.winner,h.item)>=s.itemCap then
+        return false,"Restoring the original winner's SR would exceed the per-item limit."
+    end
     if #h.audit>=30 then return false,"Award audit limit reached." end
     local old=h.winner
     if h.consumed then s.reserves[old]=s.reserves[old] or {};table.insert(s.reserves[old],h.item);h.consumed=false end
