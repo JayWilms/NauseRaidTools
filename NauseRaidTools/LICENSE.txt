@@ -1,5 +1,5 @@
 Nause Raid Tools — Private alpha testing licence
-Copyright 2026 Joshua Wilmshurst. All rights reserved.
+Copyright 2026 Nause Raid Tools Team. All rights reserved.
 
 You may use, copy and share this unmodified candidate with friends and raid members for private, noncommercial evaluation and testing. No broader public or commercial redistribution or relicensing permission is granted by this notice. Contact the project owner for other uses.
 
