@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Nause Raid Tools
 ## Notes: Loot Council, SoftRes, loot tracking, assignments and raid tools.
-## Author: Joshua Wilmshurst
+## Author: Nause Raid Tools Team
 ## IconTexture: Interface\AddOns\NauseRaidTools\Assets\NRTMonogram.tga
 ## AddonCompartmentFunc: NauseRaidTools_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: NauseRaidTools_OnAddonCompartmentEnter
