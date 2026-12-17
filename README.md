@@ -2,22 +2,34 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current testing build: 0.12.0-alpha.129**, protocol 19. SoftRes is now bundled: one addon folder and one version number.
+**Current testing build: 0.12.0-beta.8**, protocol 20. For group testing, use the same build across the group.
 
 ## Download and install
 
-[Download alpha.129](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-alpha.129-install.zip)
+[Download Beta 8](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-beta.8.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
 3. Extract **only `NauseRaidTools`** into `Interface/AddOns`. Its `.toc` file must be directly inside that folder.
 4. Enable Nause Raid Tools. Everyone participating should use the same build.
 
-SoftRes includes Ragefire Chasm loot. Barrow Deeps, Hyjal Summit and Onyxia’s Lair are listed as Loot table pending. The host shares the selected catalogue with members.
+SoftRes includes raid loot catalogues for Barrow Deeps, Hyjal Summit and Onyxia’s Lair, plus Ragefire Chasm for testing. The host shares the selected catalogue with members.
 
 LC settings remain in NauseRaidToolsDB. SoftRes retains NauseSoftReserveDB and its data format. WoW does not automatically transfer the old companion's SavedVariables file; retain it if historical data needs a one-time manual transfer.
 
 ## Patch notes
+
+### 0.12.0-beta.8
+
+Combined notes for Beta 2 through Beta 8.
+
+- Loot responses use one scrollable card per item, with a countdown, response buttons and an optional note. Answered cards collapse to show your choice. You can change it while responses are open.
+- Responses default to 180 seconds per player, including solo and group tests. Saved raid timers and profiles keep their values.
+- Hover over an item icon for automatic equipped-gear comparison. Use **Show Tooltip** or **Hide Tooltip** in Loot Responses to toggle the right-hand panel.
+- Fixed a tooltip stack overflow involving item-load callbacks, including while using Auctionator.
+- Pick an automatic award recipient from the current raid roster, or choose **Current Master Looter**. The picker verifies that the recipient is still in the raid when you save.
+
+The [full patch notes](https://nauseraidtools.gg/patch-notes) and the changelog in the ZIP cover other builds.
 
 ### 0.12.0-alpha.129
 
@@ -59,6 +71,8 @@ Recent builds reduce repeated storage/history cleanup, let Auto Invite sleep whe
 Group changes, native trade evidence and full-raid load still require in-game testing; a passing simulation is not a native client compatibility claim.
 
 ## Development
+
+The source snapshot in this repository is Alpha 129. The `dist` directory contains the packaged beta builds, including their addon Lua source and changelogs.
 
 ```text
 python -m pip install -r qa/requirements.txt
