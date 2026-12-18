@@ -2,11 +2,11 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current testing build: 0.12.0-beta.8**, protocol 20. For group testing, use the same build across the group.
+**Current testing build: 0.12.0-beta.9**, protocol 20. For group testing, use the same build across the group.
 
 ## Download and install
 
-[Download Beta 8](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-beta.8.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
+[Download Beta 9](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-beta.9.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
@@ -18,6 +18,11 @@ SoftRes includes raid loot catalogues for Barrow Deeps, Hyjal Summit and Onyxia�
 LC settings remain in NauseRaidToolsDB. SoftRes retains NauseSoftReserveDB and its data format. WoW does not automatically transfer the old companion's SavedVariables file; retain it if historical data needs a one-time manual transfer.
 
 ## Patch notes
+
+### 0.12.0-beta.9
+
+- Voting, Loot and Trade Timer use the same item-card styling as Loot Responses. Trade Timer now has its Full/Compact switch in the window.
+- The **Tier Progress** column in Voting shows recorded slots, projected gains and duplicates for supported Forever Tier 1 armor and tokens. Hover to see the award history. It uses existing NRT loot history with no gear scanning or extra addon messages.
 
 ### 0.12.0-beta.8
 
