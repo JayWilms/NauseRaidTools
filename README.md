@@ -2,11 +2,11 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current testing build: 0.12.0-beta.9**, protocol 20. For group testing, use the same build across the group.
+**Current testing build: 0.12.0-beta.11**, protocol 20. For group testing, use the same build across the group.
 
 ## Download and install
 
-[Download Beta 9](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-beta.9.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
+[Download Beta 11](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-beta.11.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
@@ -18,6 +18,15 @@ SoftRes includes raid loot catalogues for Barrow Deeps, Hyjal Summit and Onyxia�
 LC settings remain in NauseRaidToolsDB. SoftRes retains NauseSoftReserveDB and its data format. WoW does not automatically transfer the old companion's SavedVariables file; retain it if historical data needs a one-time manual transfer.
 
 ## Patch notes
+
+### 0.12.0-beta.11
+
+Combined notes for Beta 10 and Beta 11.
+
+- Voting gives Equipped more room by narrowing Response. Tier Progress shows projected gains with a readable arrow, such as `0 -> 1`.
+- Use the square icon beside the padlock to switch Voting and Trade Timer between Full and Compact.
+- Voting and Trade Timer remember a separate position for each layout, including after a reload. Trade Timer also remembers each layout’s size.
+- The Trade Timer list has more room, and Open Loot sits below it in both layouts.
 
 ### 0.12.0-beta.9
 
