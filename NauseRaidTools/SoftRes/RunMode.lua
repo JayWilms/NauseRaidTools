@@ -87,6 +87,7 @@ StaticPopupDialogs.NAUSE_SR_END_RUN={
     end,
 }
 function S:InstallModeControls()
+    if A.nrtBuildingUI then return end
     local u=A.ui
     if not u or self.modeControls==u then return end
     self.modeControls=u
@@ -98,44 +99,29 @@ function S:InstallModeControls()
         if S:IsHost() then S:ShowConfirmation("NAUSE_SR_END_RUN")
         elseif A.state then A:ReviewEndSession() end
     end)
-    if u.settingsPages and u.settingsPages.Tools then
-        local status=u.settingsPages.Tools:CreateFontString(nil,"OVERLAY","GameFontNormal")
-        status:SetPoint("TOPLEFT",0,-530);status:SetWidth(675);status:SetJustifyH("LEFT");u.runTypeStatus=status
-    end
 end
-function S:RefreshModeControls()
+function S:RefreshModeControls(settingsRendered)
     self:RefreshManagerNavigation()
+    if A.nrtBuildingUI then return end
     local u=A.ui;if not u then return end
     local pug=self.session~=nil
-    if pug and u.lootCouncilStart then u.lootCouncilStart:Hide() end
-    u.start:SetText(A.state and "Open Loot Council" or "Loot Council")
-    u.start:SetEnabled(not pug and not S.test and not A.recoveryPending and (A.state~=nil or A:IsLeader()))
-    if u.softResStart then
-        u.softResStart:SetText(pug and "Open SoftRes" or "SoftRes")
-        u.softResStart:SetEnabled(not A.state and not A.recoveryPending and (pug or A:IsLeader()))
+    if pug and u.raidSetup then u.raidSetup.window:Hide() end
+    if pug and u.assignmentRosterSetup and u.assignmentRosterSetup.startRaid then u.assignmentRosterSetup:Hide() end
+    if not settingsRendered and u.settingsHub and u.settingsHub:IsShown() then
+        A:RenderRaidSetupSummary()
+        A:RenderRecoveryPreview()
     end
-    u.finish:SetEnabled(A:IsLeader() and (A.state~=nil or self:IsHost()==true))
-    if pug then
-        u.resume:SetEnabled(false)
-        if u.raidSetupSummary then
-            local session=self.session;local content={}
-            for name in pairs(session.selectedInstances or {}) do content[#content+1]=name end;table.sort(content)
-            u.raidSetupSummary:SetText("Active session | SoftRes"..(self.test and " test" or "")..
-                "\nHost: "..S:DisplayPlayerName(session.owner or A.leader or A.me).." | Reservations: "..(session.locked and "Locked" or "Open")..
-                " | "..self:ReservationSummary(session).."\n"..(#content>0 and table.concat(content,", ") or "Selected content: All loot"))
-        end
-    end
-    if u.runTypeStatus then u.runTypeStatus:SetText("Run type: "..(pug and "SoftRes Run — Soft Reserve > MS > OS" or (A.state and "Loot Council" or "choose when starting a session"))) end
 end
-local originalBuild,originalRender,originalSettings=A.BuildUI,A.Render,A.RenderSettings
+local originalBuild,originalRender=A.BuildUI,A.Render
 function A:BuildUI(...)
-    local result=originalBuild(self,...);S:InstallModeControls();S:RefreshModeControls();return result
+    local result=originalBuild(self,...)
+    if result==false or self.nrtBuildingUI then return false end
+    S:InstallModeControls();return result
 end
 function A:Render(...)
-    local result=originalRender(self,...);S:RefreshModeControls();return result
-end
-function A:RenderSettings(...)
-    local result=originalSettings(self,...);if result then S:RefreshModeControls() end;return result
+    local result=originalRender(self,...)
+    if result==false or self.nrtBuildingUI then return false end
+    S:RefreshModeControls(true);return result
 end
 local originalSRRender=S.Render
 function S:Render(...)
@@ -143,21 +129,6 @@ function S:Render(...)
 end
 if A.ui then S:InstallModeControls();S:RefreshModeControls() end
 
--- Guided setup has already selected the guild workflow.
-local applySetup=A.ApplyRaidSetupDraft
-function A:ApplyRaidSetupDraft(...)
-    if S.session then self:Print("End the SoftRes run before applying Loot Council setup.");return false end
-    self.guidedGuildStart=true
-    local ok,result=pcall(applySetup,self,...)
-    self.guidedGuildStart=nil
-    if not ok then error(result) end
-    return result
-end
-local showSetup=A.ShowRaidSetup
-function A:ShowRaidSetup(...)
-    if S.session then self:Print("End the SoftRes run before configuring a Loot Council session.");return false end
-    return showSetup(self,...)
-end
 local restore=A.RestoreSession
 function A:RestoreSession(...)
     if S.session then self:Print("End the SoftRes run before restoring a Loot Council session.");return false end

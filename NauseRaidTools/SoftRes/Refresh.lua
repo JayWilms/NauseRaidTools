@@ -12,6 +12,7 @@ function S:RenderCountdown()
 end
 local lootRender=A.RenderLootWindows
 function A:RenderLootWindows(...)
+    if self.nrtBuildingUI then return end
     if not S.session or not self.ui or not self.ui.lootPanels then return lootRender(self,...) end
     local p=self.ui.lootPanels.timer;local timer=self.ui.lootTimers;local partner=self:TradePartner()
     local key=tostring(S.paintSignatures and S.paintSignatures.loot)..":"..tostring(S.session.id)..":"..tostring(self.me)

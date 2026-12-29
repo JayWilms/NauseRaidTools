@@ -56,6 +56,7 @@ function A:LayoutLootTimer(...)
     local result=layout(self,...);S:LayoutSharedTimer();return result
 end
 function A:RenderLootTimers()
+    if self.nrtBuildingUI then return end
     local p=self.ui and self.ui.lootTimers;if not p then return end
     if not S.session then
         if active then

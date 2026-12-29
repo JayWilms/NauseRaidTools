@@ -88,27 +88,30 @@ function S:ShowAwardQueue(id)
         f.detailIcon=f:CreateTexture(nil,"ARTWORK");f.detailIcon:SetPoint("TOPLEFT",20,-474);f.detailIcon:SetSize(36,36)
         f.detailName=label(f,64,-470,766);f.detailName:SetFontObject("GameFontNormalLarge");f.detailName:SetHeight(23);f.detailName:SetMaxLines(1);f.detailName:SetWordWrap(false)
         f.detail=label(f,64,-499,766);f.detail:SetHeight(34);f.detail:SetMaxLines(2)
-        f.primary=button("Select an award",20,-542,230,function()
+        f.primary=button("Select an Award",20,-542,230,function()
             local award=selected();if not award or award.status~="pending" then return false,"Select a pending award." end
             if not award.holder then return S:ClaimCopy(award) end
             return S:TradeAward(award,A:TradePartner()==award.winner)
         end);f.primary:SetBackdropBorderColor(.75,.57,.18,1)
-        f.confirmDelivered=button("Confirm delivered",265,-542,225,function() return amend("delivered") end)
+        f.confirmDelivered=button("Confirm Delivered",265,-542,225,function() return amend("delivered") end)
         f.hint=label(f,20,-575,810);f.hint:SetHeight(14);f.hint:SetMaxLines(1);self:SetTextRole(f.hint,"muted")
         self:UISection(f,-594)
-        f.correctionToggle=button("Correct / cancel award...",20,-605,220,function() f.correctionsOpen=not f.correctionsOpen;return true end)
+        f.correctionToggle=button("Correct / Cancel Award...",20,-605,220,function() f.correctionsOpen=not f.correctionsOpen;return true end)
         local correctionHelp=label(f,20,-642,810);correctionHelp:SetText("Winner correction: player name on the left, required reason on the right.");self:SetTextRole(correctionHelp,"muted")
         f.target=S:CreateUIFrame("EditBox",nil,f,"InputBoxTemplate");f.target:SetSize(190,24);f.target:SetPoint("TOPLEFT",20,-666);f.target:SetAutoFocus(false)
         f.reason=S:CreateUIFrame("EditBox",nil,f,"InputBoxTemplate");f.reason:SetSize(390,24);f.reason:SetPoint("TOPLEFT",230,-666);f.reason:SetAutoFocus(false);f.reason:SetMaxLetters(160)
-        local correct=button("Correct winner",20,-708,195,function() return amend("correct") end)
-        local cancel=button("Cancel award",225,-708,195,function() return amend("cancel") end)
+        local correct=button("Correct Winner",20,-708,195,function() return amend("correct") end)
+        local cancel=button("Cancel Award",225,-708,195,function() return amend("cancel") end)
         f.correctionControls={f.target,f.reason,correctionHelp,correct,cancel}
         for _,control in ipairs(f.correctionControls) do control:Hide() end
         local elapsed=0
         f:SetScript("OnUpdate",function(_,dt)
             elapsed=elapsed+dt;if elapsed<.25 then return end;elapsed=0
-            local key=tostring(A:TradePartner())..":"..tostring(A.Client:Combat())
-            if f.deliveryControlKey~=key then f.deliveryControlKey=key;S:RenderAwardQueue() end
+            local partner=A:TradePartner()
+            local combat=A.Client:Combat()
+            if f.deliveryPartner~=partner or f.deliveryCombat~=combat then
+                f.deliveryPartner=partner;f.deliveryCombat=combat;S:RenderAwardQueue()
+            end
         end)
     end
     self.awardUI:Show();self:RenderAwardQueue();return true
@@ -134,9 +137,7 @@ function S:RenderAwardQueue()
             row.item:SetText(self:AwardItemText(award));row.winner:SetText(self:PlayerText(award.winner));row.result:SetText(award.tier.." "..award.roll);row.holder:SetText(self:PlayerText(award.holder))
             row.status:SetText(award.status=="pending" and "Awaiting delivery" or award.status=="delivered" and "Delivered" or "Cancelled")
             self:SetTextRole(row.status,award.status=="pending" and "attention" or award.status=="delivered" and "ready" or "muted")
-            local selected=award.id==self.selectedAward
-            row:SetBackdropColor(selected and .19 or .08,selected and .16 or .09,selected and .09 or .11,1)
-            row:SetBackdropBorderColor(selected and .75 or .20,selected and .57 or .22,selected and .18 or .26,1)
+            A:StyleLootCard(row,award.id==self.selectedAward)
             local ok,icon=A.Client:Call("C_Item.GetItemIconByID",award.item);row.icon:SetTexture(ok and icon or "Interface/Icons/INV_Misc_QuestionMark")
         end
     end
@@ -146,11 +147,11 @@ function S:RenderAwardQueue()
     local host=self:IsHost();local owned=pendingAward and award.holder==A.me
     f.detailIcon:SetShown(award~=nil)
     if award then local ok,icon=A.Client:Call("C_Item.GetItemIconByID",award.item);f.detailIcon:SetTexture(ok and icon or "Interface/Icons/INV_Misc_QuestionMark") end
-    f.detailName:SetText(award and self:AwardItemText(award) or "Select an award")
+    f.detailName:SetText(award and self:AwardItemText(award) or "Select an Award")
     f.detail:SetText(award and ("Winner: "..self:PlayerText(award.winner).." · "..award.tier.." "..award.roll.." · "..self:AwardStatusText(award.status).."\nHolder: "..self:PlayerText(award.holder)) or "Choose an item above to review its delivery.")
     local canTrade=owned and award.guid and award.winner~=A.me and not A.Client:Combat()
     local claim=pendingAward and not award.holder
-    f.primary:SetText(not award and "Select an award" or not pendingAward and (award.status=="delivered" and "Delivered" or "Cancelled") or claim and "I hold this copy" or canTrade and (A:TradePartner()==award.winner and "Offer exact copy" or "Open trade") or owned and award.winner==A.me and "Already held" or owned and A.Client:Combat() and "Unavailable in combat" or owned and "Copy not identified" or "Waiting for holder")
+    f.primary:SetText(not award and "Select an Award" or not pendingAward and (award.status=="delivered" and "Delivered" or "Cancelled") or claim and "I Hold This Copy" or canTrade and (A:TradePartner()==award.winner and "Offer Exact Copy" or "Open Trade") or owned and award.winner==A.me and "Already Held" or owned and A.Client:Combat() and "Unavailable in Combat" or owned and "Copy Not Identified" or "Waiting for Holder")
     f.primary:SetEnabled((claim or canTrade) and true or false)
     f.confirmDelivered:SetShown(pendingAward and host and true or false);f.confirmDelivered:SetEnabled(pendingAward and host and award.holder~=nil and award.guid~=nil or false)
     f.hint:SetText(not award and "Select a pending award to see the available delivery actions." or not pendingAward and "Delivery actions are complete for this award." or not award.holder and "The player holding the physical item must identify their copy." or owned and award.winner==A.me and "The winner already holds this copy. Confirm delivery after checking it." or owned and A.Client:Combat() and "Finish combat before opening or offering a trade." or owned and "Review the trade before both players accept. Delivery is tracked separately." or "The recorded holder must trade this item to the winner.")

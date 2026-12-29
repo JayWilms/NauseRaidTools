@@ -2,11 +2,11 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current testing build: 0.12.0-beta.11**, protocol 20. For group testing, use the same build across the group.
+**Current testing build: 0.12.0-beta.43**, protocol 22. Update all raid members between raids; do not upgrade during an active session.
 
 ## Download and install
 
-[Download Beta 11](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-beta.11.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
+[Download Beta 43](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-beta.43.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
@@ -18,6 +18,29 @@ SoftRes includes raid loot catalogues for Barrow Deeps, Hyjal Summit and Onyxia�
 LC settings remain in NauseRaidToolsDB. SoftRes retains NauseSoftReserveDB and its data format. WoW does not automatically transfer the old companion's SavedVariables file; retain it if historical data needs a one-time manual transfer.
 
 ## Patch notes
+
+### 0.12.0-beta.43
+
+Combined highlights for Beta 36 through Beta 43.
+
+- Raid Check combines six raid buff icons, Flask, Consumables and Food into one compact window. Hover icons for durations; no inline countdowns.
+- Suggested consumables follow role/spec profiles, with manual profile overrides via right-click on a player's name. Alternative items fill their corresponding slots.
+- Offensive consumables appear before defensive effects and regeneration. Dragonbreath Chili appears under Food; short-duration combat consumables are excluded.
+- Added optional health and mana regeneration suggestions. Inactive suggestions are dimmed, alternatives have amber borders and expiring buffs have red borders. Missing food remains dimmed while requirement checks still apply.
+- Uses native item icons and local aura data; Stock and Pull is not required and the tracking adds no addon network messages.
+
+### 0.12.0-beta.35
+
+Combined highlights for Beta 12 through Beta 35.
+
+- Personal Tier Goals prompt on first entry to a recognised tier raid, with per-character/per-tier saved body slots, Postpone and Settings editing. Voting combines equipped and NRT-awarded wanted slots without counting overlaps twice.
+- Queue All reuses tracked loot records and cached settings; prioritised loot responses and votes, compact equipment snapshots and hardened session recovery.
+- Item Exceptions support exact names, IDs and links; automatic disenchant awards are restricted to armour and weapons.
+- Improvements to trade receipt detection, assignment session scoping, Settings tabs, My Assignments sizing and the Review & Start Raid response timer.
+- Fixed repeated trade warning, incomplete UI/SoftRes, buff reminder, auto-invite and Tier Goals dropdown errors.
+- Protocol 22 requires all raid members to update between sessions.
+
+See the [complete bundled changelog](NauseRaidTools/CHANGELOG.txt) for the individual builds and detailed changes.
 
 ### 0.12.0-beta.11
 
@@ -63,6 +86,7 @@ The [full patch notes](https://nauseraidtools.gg/patch-notes) and the changelog 
 | `/nrt timer` | Trade timers |
 | `/nrt softres` | SoftRes window |
 | `/nrt history` | Loot history |
+| `/nrt tiergoals` | Tier Goals |
 | `/nrt version` | Version check |
 | `/nrt help` | Command help |
 
@@ -96,3 +120,7 @@ python qa/run_checks.py
 `python tools/build_install.py` creates the one-addon install ZIP under `outputs/`. Build only when requested.
 
 [Addon notes](NauseRaidTools/README.txt) · [SoftRes guide](NauseRaidTools/SoftRes/README.txt) · [Licence](NauseRaidTools/LICENSE.txt). Bundled libraries retain their licences. Historical installers remain in `dist`.
+
+## Developer testing note
+
+The beta.43 package reorganises addon modules into feature folders. The historical `qa/` scripts and testing instructions are retained for reference; some still use the old flat paths and need migration before running against this build. Native WoW: Forever client validation remains necessary.

@@ -1,6 +1,7 @@
-Nause Raid Tools — Private alpha testing licence
-Copyright 2026 Nause Raid Tools Team. All rights reserved.
+Nause Raid Tools — Public distribution notice
+Copyright 2026. All rights reserved.
+Project credit: Nause Raid Tools Team.
 
-You may use, copy and share this unmodified candidate with friends and raid members for private, noncommercial evaluation and testing. No broader public or commercial redistribution or relicensing permission is granted by this notice. Contact the project owner for other uses.
+You may download, install and use this addon for free. You may share a link to an official download. Permission to redistribute, sell or relicense the addon or its assets is reserved by the copyright holder. Contact the project owner for other uses.
 
 This notice applies to Nause Raid Tools's original addon and development files. LibItemDB and other third-party addons are not included and retain their own licences and requirements. Supplied independent review material is preserved as received and is not relicensed by this notice.

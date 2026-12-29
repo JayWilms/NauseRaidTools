@@ -130,9 +130,9 @@ function S:LayoutManagerWindow(f)
         at(f.search,20,179,190,26);at(f.navigationScroll,20,216,168,math.max(80,257+dy))
         at(f.itemsScroll,230,202,rowWidth,math.max(80,272+dy));f.itemsContent:SetWidth(rowWidth)
         at(f.listTitle,230,178,math.max(60,rowWidth-260))
-        at(f.refreshItems,width-174,174,130,26);at(f.countHeader,width-281,178,58)
+        at(f.refreshItems,width-174,174,130,26);at(f.countHeader,width-287,178,58);f.countHeader:SetJustifyH("CENTER")
         for _,row in ipairs(f.rows) do
-            row:SetWidth(rowWidth);row.name:SetWidth(rowWidth-318);row.source:SetWidth(rowWidth-318);row.info:SetWidth(rowWidth-276)
+            row:SetWidth(rowWidth);row.name:SetWidth(rowWidth-322);row.source:SetWidth(rowWidth-322);row.info:SetWidth(rowWidth-276)
             at(row.favourite,rowWidth-270,7,26,26)
             at(row.count,rowWidth-235,12,38);at(row.add,rowWidth-192,7,100,26);at(row.remove,rowWidth-84,7,82,26)
         end

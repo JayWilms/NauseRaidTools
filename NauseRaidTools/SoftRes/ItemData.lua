@@ -3,9 +3,93 @@ local S = namespace.SoftRes or namespace
 local A=S.base
 
 local bundledInstances = {
-    {name = "Barrow Deeps", pending = true},
-    {name = "Hyjal Summit", pending = true},
-    {name = "Onyxia's Lair", pending = true},
+    -- Loot by encounter from Method's WoW Forever Phase 1 tables.
+    -- Barrow Deeps uses published drops for its five accessible bosses.
+    {
+        name = "Barrow Deeps",
+        foreverOnly = true,
+        bosses = {
+            {name = "Chillhowl", forever = {278615, 278607, 18204, 278657, 279493, 278616, 278611, 278656, 278555, 278666}},
+            {name = "Elder Tangleclaw", forever = {278960, 278959, 278962, 278947, 279497, 278958, 278961, 278669, 278668, 278963}},
+            {name = "Khalith the Dreadspinner", forever = {278936, 278660, 278942, 278935, 278938, 278659, 278934, 279496, 278939, 278664}},
+            {name = "Well of Sorrow", forever = {278929, 278933, 278931, 278928, 279495, 278932, 278930, 278927, 278661, 278667}},
+            {name = "Amethrax", forever = {278914, 278662, 279494, 278918, 278663, 278920, 278919, 278921, 278614, 278658}},
+            {name = "Raid Trash", forever = {
+                279511, 279512, 278992, 17683, 17414, 22393, 279298, 279319, 279301, 279311,
+                279310, 279308, 12717, 279322,
+            }},
+        },
+    },
+    {
+        name = "Hyjal Summit",
+        foreverOnly = true,
+        bosses = {
+            {name = "Bandalar", forever = {
+                278206, 278212, 278215, 278509, 278207, 278210, 278213, 278205, 278496, 278204,
+                278513, 278203, 278211, 278214, 278519, 278208, 278209, 278202, 18202,
+            }},
+            {name = "Ancient of Decay", forever = {
+                278247, 279484, 278237, 278271, 278270, 278236, 278251, 279486, 278250, 279485,
+                278239, 278497, 278240, 272403, 278248, 278511, 278238, 278253, 278217, 278216,
+            }},
+            {name = "Time-Lost Battalion", forever = {
+                278258, 278263, 278526, 278539, 278259, 278255, 278257, 278264, 278256, 279489,
+                278268, 278520, 278267, 278254, 278266, 278498, 278269, 278218, 278260,
+            }},
+            {name = "Sylvestris Dusksong", forever = {
+                278280, 278273, 278546, 278298, 278297, 278275, 278296, 278537, 278277, 278272,
+                278295, 278294, 278274, 278547, 18203, 278220, 278219, 278278, 278499,
+            }},
+            {name = "Old Gloomlurker", forever = {
+                278417, 278421, 278425, 278514, 278420, 278422, 278508, 278413, 278510, 278418,
+                278416, 278424, 278414, 278503, 278426, 278419, 278227, 278226,
+            }},
+            {name = "Gharalis the Abyssal", forever = {
+                278432, 278504, 278441, 278442, 278431, 278434, 278435, 278545, 278430, 278438,
+                278428, 279491, 278436, 279492, 278439, 278433, 280206, 278228, 278440,
+            }},
+            {name = "Kathris the Haunted", forever = {
+                279030, 279029, 279028, 278450, 278453, 278449, 278505, 278445, 278474, 278463,
+                278229,
+            }},
+            {name = "Anara Chillwind", forever = {
+                278302, 278524, 278538, 278299, 278307, 278500, 278300, 278310, 278308, 278303,
+                278309, 278306, 278301, 278311, 278304, 278221, 278305, 279487,
+            }},
+            {name = "Elder Minderel", forever = {
+                278318, 278313, 278315, 278312, 278317, 278541, 278314, 278542, 278322, 278320,
+                278319, 278501, 278480, 278316, 278222, 278321, 278323, 278544,
+            }},
+            {name = "Tracker Stillwind", forever = {
+                279042, 279041, 279040, 278451, 278410, 278412, 278502, 278390, 278389, 278224,
+                16665, 278411,
+            }},
+            {name = "Council of Thorns", forever = {
+                279490, 279488, 278443, 278455, 278456, 278506, 278407, 278408, 278409, 278447,
+                278454, 278457, 278458,
+            }},
+            {name = "Nythus the Dreambound", forever = {
+                278475, 278394, 278429, 278473, 278464, 278395, 278461, 278405, 266151, 278448,
+                278507,
+            }},
+            {name = "The Wild King", forever = {
+                279026, 279025, 279024, 278488, 280213, 278477, 278427, 278481, 278486, 278487,
+                279482, 280205, 280207, 280209, 280210, 280211, 291869,
+            }},
+            {name = "Raid Trash", forever = {279515, 279514, 279517, 279516, 279518, 279513}},
+        },
+    },
+    {
+        name = "Onyxia's Lair",
+        foreverOnly = true,
+        bosses = {
+            {name = "Onyxia", forever = {
+                279033, 279032, 279031, 18205, 278550, 17078, 279047, 278549, 278552, 278548,
+                278553, 18813, 17064, 17068, 228162, 228166, 278551, 17075, 17067, 228165,
+                22890, 22891, 21106, 18423, 18705, 17966,
+            }},
+        },
+    },
     {
         name = "Ragefire Chasm",
         bosses = {
@@ -42,10 +126,12 @@ local function buildBundledLibrary()
         end
     end
     for _, instance in ipairs(bundledInstances) do
-        if instance.bosses then library.availableInstances[instance.name] = true end
-        for _, boss in ipairs(instance.bosses or {}) do
-            indexItems(instance.name, boss.name, boss.items)
-            if forever then indexItems(instance.name, boss.name, boss.forever) end
+        if not instance.foreverOnly or forever then
+            if instance.bosses then library.availableInstances[instance.name] = true end
+            for _, boss in ipairs(instance.bosses or {}) do
+                indexItems(instance.name, boss.name, boss.items)
+                if forever then indexItems(instance.name, boss.name, boss.forever) end
+            end
         end
     end
     table.sort(library.ids)
@@ -53,7 +139,8 @@ local function buildBundledLibrary()
     function library:GetInstances()
         local rows = {}
         for _, instance in ipairs(bundledInstances) do
-            rows[#rows + 1] = {name = instance.name, pending = instance.pending}
+            local pending = instance.pending or (instance.foreverOnly and not forever)
+            rows[#rows + 1] = {name = instance.name, pending = pending}
         end
         return rows
     end

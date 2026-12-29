@@ -170,7 +170,7 @@ function S:RenderBrowserNavigation(counts)
     local f=self.browser;local mine=#(self.browserDraft or {});local total=0
     for _,row in pairs(counts) do total=total+row.total end
     local entries={{kind="view",mode="mine",text="My Reservations ("..mine..")"},{kind="view",mode="favourites",text="My Favourites ("..self:BrowserFavouriteCount()..")"},{kind="view",mode="reserved",text="All Reservations ("..total..")"},
-        {kind="view",mode="all",text="All loot"}}
+        {kind="view",mode="all",text="All Loot"}}
     for _,instance in ipairs(self:BrowserOptions()) do
         entries[#entries+1]={kind="instance",mode="all",instance=instance,text=instance}
         if self.browserInstance==instance then
@@ -232,9 +232,9 @@ function S:ShowBrowser()
         end)
         f.rows={}
         for i=1,20 do
-            local row=S:CreateUIFrame("Frame",nil,f.itemsContent);f.rows[i]=row;row:SetSize(578,40);row:EnableMouse(true)
-            row.shade=row:CreateTexture(nil,"BACKGROUND");row.shade:SetAllPoints()
-            row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetPoint("TOPLEFT",0,-3);row.icon:SetSize(34,34)
+            local row=S:CreateUIFrame("Frame",nil,f.itemsContent,"BackdropTemplate");f.rows[i]=row;row:SetSize(578,40);row:EnableMouse(true)
+            A:StylePanel(row)
+            row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetPoint("TOPLEFT",4,-4);row.icon:SetSize(32,32)
             row.info=S:CreateUIFrame("Button",nil,row);row.info:SetPoint("TOPLEFT",0,-3);row.info:SetSize(336,34)
             row.info:SetScript("OnEnter",function(b)
                 if row.entry then
@@ -245,8 +245,8 @@ function S:ShowBrowser()
             end)
             row.info:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
             row.info:SetScript("OnHide",function() if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(row.info) then GameTooltip:Hide() end end)
-            row.name=S:UILabel(row,"",42,-3,294);row.name:SetFontObject("GameFontHighlight");row.name:SetHeight(17);row.name:SetWordWrap(false);row.name:SetMaxLines(1)
-            row.source=S:UILabel(row,"",42,-23,294);self:SetTextRole(row.source,"muted");row.source:SetHeight(14);row.source:SetWordWrap(false);row.source:SetMaxLines(1)
+            row.name=S:UILabel(row,"",46,-3,290);row.name:SetFontObject("GameFontHighlight");row.name:SetHeight(17);row.name:SetWordWrap(false);row.name:SetMaxLines(1)
+            row.source=S:UILabel(row,"",46,-23,290);self:SetTextRole(row.source,"muted");row.source:SetHeight(14);row.source:SetWordWrap(false);row.source:SetMaxLines(1)
             row.favourite=S:UIButton(row,"",308,-7,26,function()
                 if GameTooltip then GameTooltip:Hide() end
                 if type(row.entry)=="table" then return S:ToggleBrowserFavourite(row.entry.id) end
@@ -278,8 +278,8 @@ function S:ShowBrowser()
         self:UISection(f,-493)
         f.picks=label(20,-501,810);self:SetTextRole(f.picks,"heading");f.slots={}
         for i=1,6 do f.slots[i]=button("",20+((i-1)%3)*270,-526-math.floor((i-1)/3)*30,260,function() return S:EditBrowserPick(nil,i) end) end
-        f.submit=button("Submit reservations",20,-600,220,function() return S:SubmitBrowserDraft() end);f.submit:SetBackdropBorderColor(.75,.57,.18,1)
-        button("Reset draft",250,-600,160,function() S:ResetBrowserDraft();return true end)
+        f.submit=button("Submit Reservations",20,-600,220,function() return S:SubmitBrowserDraft() end);f.submit:SetBackdropBorderColor(.75,.57,.18,1)
+        button("Reset Draft",250,-600,160,function() S:ResetBrowserDraft();return true end)
         f.help=label(430,-600,400);f.help:SetHeight(36);self:SetTextRole(f.help,"muted")
         f:SetScript("OnUpdate",function(_,dt)
             S.browserTick=(S.browserTick or 0)+dt
@@ -301,7 +301,7 @@ function S:RenderBrowser()
     if self.LayoutManagerWindow then self:LayoutManagerWindow(f) end
     local session=self.session
     local instances={};for name in pairs(session and session.selectedInstances or {}) do instances[#instances+1]=name end;table.sort(instances)
-    f.scope:SetText(session and ("Content: "..(#instances>0 and table.concat(instances,", ") or session.raidName or "All loot")) or "Content: waiting for host")
+    f.scope:SetText(session and ("Content: "..(#instances>0 and table.concat(instances,", ") or session.raidName or "All Loot")) or "Content: waiting for host")
     if session and self.browserSession~=session.id then self:ResetBrowserDraft() end
     if session and self.browserOriginal and equal(self.browserDraft or {},self.browserOriginal) and not equal(self.browserOriginal,session.reserves[A.me] or {}) then self:ResetBrowserDraft() end
     if not self.browserSidebarDefaulted and not self.catalogueJobs and self.catalogue then
@@ -320,7 +320,7 @@ function S:RenderBrowser()
     local counts=self:BrowserReserveCounts();self:RenderBrowserNavigation(counts)
     local rows=self:BrowserViewRows(counts)
     local mode=self.browserMode or "all"
-    f.listTitle:SetText(mode=="mine" and "My Reservations" or mode=="reserved" and "All Reservations" or mode=="favourites" and "My Favourites" or self.browserBoss or self.browserInstance or "All loot")
+    f.listTitle:SetText(mode=="mine" and "My Reservations" or mode=="reserved" and "All Reservations" or mode=="favourites" and "My Favourites" or self.browserBoss or self.browserInstance or "All Loot")
     local key=tostring(session and session.id)..":"..mode..":"..tostring(self.browserInstance)..":"..tostring(self.browserBoss)..":"..f.search:GetText()
     if self.browserListKey~=key then self.browserListKey=key;self.browserItemOffset=0 end
     local height=math.max(1,#rows*42);f.itemsContent:SetHeight(height)
@@ -338,7 +338,7 @@ function S:RenderBrowser()
             b.favourite:SetBackdropBorderColor(favourite and .75 or .26,favourite and .57 or .28,favourite and .18 or .31,1)
             b.name:SetText(self:ReservationItemText(row.id,row.link or row.name));b.source:SetText(self:BrowserItemDetails(row))
             b.count:SetText(count and tostring(count.total) or "-");self:SetTextRole(b.count,mine>0 and "heading" or "body")
-            if mine>0 then b.shade:SetColorTexture(.32,.26,.10,.45) else b.shade:SetColorTexture(1,1,1,(first+i)%2==0 and .045 or .015) end
+            A:StyleLootCard(b,mine>0)
             local ok,icon=A.Client:Call("C_Item.GetItemIconByID",row.id);b.icon:SetTexture(ok and icon or "Interface/Icons/INV_Misc_QuestionMark")
             local itemCapped = session and session.itemCap and mine>=session.itemCap
             b.add:SetEnabled(editable and used<limit and not itemCapped)
@@ -367,7 +367,7 @@ local show=S.Show
 function S:Show(...)
     show(self,...)
     if not self.ui.browse then
-        local b=S:CreateUIFrame("Button",nil,self.ui,"UIPanelButtonTemplate");self.ui.browse=b;b:SetSize(85,24);b:SetPoint("TOPLEFT",655,-121);b:SetText("Browse loot");b:SetScript("OnClick",function() S:ShowBrowser() end)
+        local b=S:CreateUIFrame("Button",nil,self.ui,"UIPanelButtonTemplate");self.ui.browse=b;b:SetSize(85,24);b:SetPoint("TOPLEFT",655,-121);b:SetText("Browse Loot");b:SetScript("OnClick",function() S:ShowBrowser() end)
     end
 end
 

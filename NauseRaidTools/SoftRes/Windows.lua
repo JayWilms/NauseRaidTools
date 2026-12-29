@@ -81,7 +81,7 @@ function S:RenderSessionSetup()
     for name in pairs(s.selectedInstances or {}) do instances[#instances+1]=name end;table.sort(instances)
     f.status:SetText(self:ColoredText(s.locked and "Locked" or "Open",s.locked and "attention" or "ready").."  ·  "..self:ReservationSummary(s).."  ·  Host: "..self:PlayerText(s.owner))
     f.scope:SetText(#instances>0 and table.concat(instances,", ") or s.raidName or "Saved session")
-    f.lock:SetText(s.locked and "Unlock reservations" or "Lock reservations");f.lock:SetEnabled(not s.round)
+    f.lock:SetText(s.locked and "Unlock Reservations" or "Lock Reservations");f.lock:SetEnabled(not s.round)
     if f.announce then f.announce:SetText(self.test and "Preview SR Info" or "Post SR Instructions") end
     local consumed={}
     for _,award in ipairs(s.history or {}) do if award.consumed then consumed[award.winner]=(consumed[award.winner] or 0)+1 end end
@@ -169,11 +169,11 @@ function S:ShowPugSetup(limit)
         f.scope=self:UILabel(f,"",20,-92,810,true);f.scope:SetHeight(30);f.scope:SetMaxLines(2)
         f.status=self:UILabel(f,"",20,-128,810)
         f.summary=self:UILabel(f,"",20,-157,810)
-        f.lock=button(f,"Lock reservations",20,-188,154,function() return S:Command(S.session.locked and "unlock" or "lock") end)
+        f.lock=button(f,"Lock Reservations",20,-188,154,function() return S:Command(S.session.locked and "unlock" or "lock") end)
         f.lock:SetBackdropBorderColor(.75,.57,.18,1)
         button(f,"My Reservations",184,-188,154,function() S:ShowBrowser();return true end)
         f.import=button(f,"Import Softres.it",348,-188,154,function() return S:ShowImport() end)
-        f.refresh=button(f,"Sync session",512,-188,154,function() return S:Command("sync") end)
+        f.refresh=button(f,"Sync Session",512,-188,154,function() return S:Command("sync") end)
         f.announce=button(f,"Post SR Instructions",676,-188,154,function() return S:AnnounceSession() end)
         f.announce:SetScript("OnEnter",function(b)
             if not GameTooltip then return end

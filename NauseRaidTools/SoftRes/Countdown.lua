@@ -127,7 +127,7 @@ function S:RenderCountdown()
             local label=f:CreateFontString(nil,"OVERLAY","GameFontNormal");label:SetPoint("TOPLEFT",20,-619);label:SetText("Roll seconds (0 = manual):")
             f.seconds=S:CreateUIFrame("EditBox",nil,f,"InputBoxTemplate");f.seconds:SetPoint("TOPLEFT",245,-612);f.seconds:SetSize(65,24);f.seconds:SetAutoFocus(false);f.seconds:SetNumeric(true);f.seconds:SetMaxLetters(3)
             f.seconds:SetScript("OnEscapePressed",function(e) e:ClearFocus() end)
-            f.applyTimer=S:CreateUIFrame("Button",nil,f,"UIPanelButtonTemplate");f.applyTimer:SetPoint("TOPLEFT",330,-612);f.applyTimer:SetSize(180,25);f.applyTimer:SetText("Set for next item")
+            f.applyTimer=S:CreateUIFrame("Button",nil,f,"UIPanelButtonTemplate");f.applyTimer:SetPoint("TOPLEFT",330,-612);f.applyTimer:SetSize(180,25);f.applyTimer:SetText("Set for Next Item")
             f.applyTimer:SetScript("OnClick",function() local ok,why=S:SetRollDuration(tonumber(f.seconds:GetText()));if why then S:Print(why) end end)
             local note=f:CreateFontString(nil,"OVERLAY","GameFontNormalSmall");note:SetPoint("TOPLEFT",530,-620);note:SetText("Active deadlines cannot be extended.");S:SetTextRole(note,"muted")
         end

@@ -50,7 +50,7 @@ function S:RenderLeaderRolls(force)
         f.input=S:CreateUIFrame("EditBox",nil,f,"InputBoxTemplate");f.input:SetPoint("TOPLEFT",20,-174);f.input:SetSize(485,24);f.input:SetAutoFocus(false)
         f.input:SetScript("OnEscapePressed",function(e) e:ClearFocus() end)
         self:UIPlaceholder(f.input,"Item ID or item link")
-        f.add=button("Add item",530,-174,135,function() return S:Command("roll "..f.input:GetText()) end)
+        f.add=button("Add Item",530,-174,135,function() return S:Command("roll "..f.input:GetText()) end)
         f.stop=button("Stop Rolls",680,-174,135,function() return S:Command("close") end);f.stop:Hide()
         local headers={"Player","Roll","Type","Has SR","Note"};local xs={20,280,345,410,480};local ws={250,60,60,65,335}
         f.columnHeaders={}
@@ -144,7 +144,7 @@ function S:RenderLeaderRolls(force)
     self.rollScrollRendering=nil
     f.page:SetText(#sorted.." roll entries · Scroll to browse · Valid SR > MS > OS, highest roll first")
     f.input:SetEnabled(not r);f.add:SetEnabled(not r);f.cancel:SetEnabled(r~=nil)
-    f.primary:SetText(not r and (last and "View Delivery" or "Queue an item") or (not r.closed and "Stop Rolls" or (#r.winners>1 and "Reroll Tied Players" or (#r.winners==0 and "No Eligible Rolls" or "Award Winner"))))
+    f.primary:SetText(not r and (last and "View Delivery" or "Queue an Item") or (not r.closed and "Stop Rolls" or (#r.winners>1 and "Reroll Tied Players" or (#r.winners==0 and "No Eligible Rolls" or "Award Winner"))))
     f.primary:SetEnabled(not r and last~=nil or (r~=nil and (not r.closed or #r.winners>0)))
     if force or (r and self.shownLeaderKey~=f.key) then self.shownLeaderKey=f.key;f:Show() end
 end

@@ -2,7 +2,7 @@ local _, namespace = ...
 local S = namespace.SoftRes or namespace
 local A=S.base
 local cacheFields={"catalogueSelectedInstances","catalogueReadyItems","cataloguePaintDue","catalogue","catalogueJobs","cataloguePosition","catalogueDB","cataloguePending","catalogueRevision","catalogueError","catalogueRetryAt","browserCache","browserCacheCount","browserOptionCache","browserDraft","browserOriginal","browserSession","browserViewSession","browserInstance","browserBoss","browserPage","browserMode","browserSidebarDefaulted","browserListKey","browserItemOffset","browserSearchReturnMode","setupItemPending","setupRows","setupRoleOverrides","setupInstances","setupKnown","setupPending","atlasLibrary","selectedPugLoot","selectedAward","awardFilter","awardViewSession","awardScrollOffset","awardListKey","rollScrollKey","rollScrollOffset","collector","inventory","deliveryView","paintSignatures","lootPaint","countdownPaint","shownLeaderKey","shownRollKey","localRollKey","localRollCount","localRollChoice","pendingRequest","lastReservationAck","requestStatus","requestResults","replyLimits","chatLimits","chatSerial","sentSID","sentPublic","syncDue","syncTargets","streamSequence","localLootSeq","rosterFilter","receivedSequence","nextRecovery","endedByLeader","lastEnded","syncLimits","popupSessions","catalogueHostSID","hostCatalogueSerial","hostCatalogueRequest","hostCatalogueWaiting","hostCatalogueSession","hostCatalogueQueue","hostCatalogueTargets","hostCatalogueLimits","sessionDiscoveryAt","sessionDiscoveryStatus","snapshotValidationError","snapshotValidationNotice"}
-local baseFields={"me","leader","roster","demo","groupTest","gameLeader","rev","renderSession","selectedTracked","selectedLootKey"}
+local baseFields={"me","leader","roster","demo","groupTest","gameLeader","rev","renderSession","selectedTracked"}
 local function capture(object,keys)
     local values={};for _,key in ipairs(keys) do values[key]={value=object[key]};object[key]=nil end;return values
 end
@@ -258,14 +258,17 @@ function S:Command(input)
 end
 local build=A.BuildUI
 function A:BuildUI(...)
-    build(self,...)
+    local result=build(self,...)
+    if result==false or self.nrtBuildingUI then return false end
     local u=self.ui
-    if not u or not u.settingsPages or u.softResTest then return end
+    if not u or type(u.addTestModeButton)~="function" then return false end
+    if u.softResTest then return result end
     u.softResTest=u.addTestModeButton("SoftRes Test","Practice solo with simulated players, or share test loot and rolls with your party or raid.",125,function()
         local ok,why;if S.test then ok,why=S:StopTest() else ok,why=S:StartTest() end
         if why then S:Print(why) end;return ok
     end)
     self:LayoutSettings();self:RefreshTestControls()
+    return result
 end
 local render=S.Render
 function S:Render(...)

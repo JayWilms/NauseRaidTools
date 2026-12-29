@@ -15,7 +15,6 @@ function S:RestoreSharedLootUI()
         if type(info.text)=="string" then control:SetText(info.text) end
         if type(info.shown)=="boolean" then control:SetShown(info.shown) end
     end
-    if A.ui and A.ui.lootPanels and A.ui.lootPanels.timer.srAuto then A.ui.lootPanels.timer.srAuto:Hide() end
     dirty=false
 end
 local canView=A.CanViewLoot
@@ -118,19 +117,23 @@ function S:RenderSharedLootUI()
     if not entry or (not self:IsHost() and entry.holder~=A.me) then p.manage:Hide() end
     p.previous:Hide();p.next:Hide();p.pageLabel:Hide()
     A:SizeLootScroll(p.scroll,p.child,#rows,44)
-    p.selectionIcon:SetShown(entry~=nil);if entry then p.selectionIcon:SetTexture(A:ItemIcon(entry)) end
-    p.selection:SetText(entry and (self:ReservationItemText(tonumber(entry.link:match("item:(%d+)")),entry.link).." | Reported holder: "..self:DisplayPlayerName(entry.holder).."\nSoftRes Run: Queue opens one shared SR / MS / OS roll; delivery is confirmed separately.") or "Select collected loot first.")
+    A:RenderLootManagementCard(entry,entry and self:ReservationItemText(tonumber(entry.link:match("item:(%d+)")),entry.link),
+        entry and self:DisplayPlayerName(entry.holder),h and self:DisplayPlayerName(h.winner),
+        h and h.status or entry and entry.status,
+        "Roll item opens a shared SR / MS / OS roll. Confirm delivery after the recipient receives the item.")
     if u.itemToolsButton then
         bind(u.itemToolsButton,"OnClick",function() if S:ShowResults() then S.leaderRollUI.input:SetFocus() end end)
-        u.itemToolsButton:SetText("Add item");u.itemToolsButton:SetEnabled(self:IsHost())
+        u.itemToolsButton:SetText("Add Item");u.itemToolsButton:SetEnabled(self:IsHost())
     end
-    bind(p.queue,"OnClick",function() local ok,why=S:QueuePugLoot(S.selectedPugLoot);if why then S:Print(why) end end);p.queue:SetText("Roll item");p.queue:SetEnabled(self:IsHost() and entry~=nil and not h)
-    bind(p.attach,"OnClick",function() S:ArchivePugLoot() end);p.attach:SetText("Archive delivered");p.attach:SetShown(true);p.attach:SetEnabled(self:IsHost())
+    bind(p.queue,"OnClick",function() local ok,why=S:QueuePugLoot(S.selectedPugLoot);if why then S:Print(why) end end);p.queue:SetText("Roll Item");p.queue:SetEnabled(self:IsHost() and entry~=nil and not h)
+    bind(p.attach,"OnClick",function() S:ArchivePugLoot() end);p.attach:SetText("Archive Delivered");p.attach:SetShown(true);p.attach:SetEnabled(self:IsHost())
     bind(p.delivered,"OnClick",function()
         local award=S:LootAward(S:LootEntry(S.selectedPugLoot));if not award then return end
         local popup=S:ShowConfirmation("NAUSE_SR_CHANGE_AWARD","Confirm that the exact collected item reached "..S:DisplayPlayerName(award.winner).."?")
         if popup then popup.data={sid=s.id,id=award.id,revision=award.revision,action="delivered"} end
-    end);p.delivered:SetEnabled(self:IsHost() and h~=nil and h.status=="pending")
+    end)
+    local canConfirm=self:IsHost() and h~=nil and h.status=="pending"
+    p.delivered:SetEnabled(canConfirm);A:StyleActionButton(p.delivered,canConfirm and "primary")
     bind(p.reopen,"OnClick",function() end);p.reopen:Hide()
     bind(p.holder,"OnEnter",function() end);p.holder:Hide();if p.holder.hint then bind(p.holder.hint,"OnEnter",function() end);p.holder.hint:Hide() end
     bind(p.setHolder,"OnClick",function()
@@ -139,17 +142,13 @@ function S:RenderSharedLootUI()
         if award.holder==A.me then ok,why=S:TradeAward(award,true) else ok,why=S:ClaimCopy(award) end
         if why then S:Print(why) end
     end)
-    p.setHolder:SetText(h and h.holder==A.me and "Offer exact copy" or "I hold this copy")
+    p.setHolder:SetText(h and h.holder==A.me and "Offer Exact Copy" or "I Hold This Copy")
     p.setHolder:SetEnabled(h~=nil and h.status=="pending" and (not h.holder or h.holder==A.me))
     bind(p.auto,"OnClick",function()
         if not S:IsHost() then return end
         s.autoCollectLoot=s.autoCollectLoot==false;s.revision=s.revision+1;S:Publish()
-    end);A:SetSettingsToggle(p.auto,s.autoCollectLoot~=false);p.auto:SetEnabled(self:IsHost())
-    if not p.srAuto then
-        p.srAuto=S:CreateUIFrame("Button",nil,p.manage,"UIPanelButtonTemplate");p.srAuto:SetSize(250,26);p.srAuto:SetPoint("TOPLEFT",440,-175)
-        p.srAuto:SetScript("OnClick",function() if S:IsHost() then local run=S.session;run.autoCollectLoot=run.autoCollectLoot==false;run.revision=run.revision+1;S:Publish() end end)
-    end
-    p.srAuto:Show();p.srAuto:SetText("SR collection: "..(s.autoCollectLoot~=false and "On" or "Off"));p.srAuto:SetEnabled(self:IsHost())
+    end)
+    p.auto:SetText("SR Collection · "..(s.autoCollectLoot~=false and "On" or "Off"));p.auto:SetEnabled(self:IsHost())
 end
 local render=A.RenderLootWindows
 function A:RenderLootWindows()

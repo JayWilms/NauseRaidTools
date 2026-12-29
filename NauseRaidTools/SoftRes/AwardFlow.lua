@@ -140,7 +140,7 @@ function S:ReviewPugAward()
     if popup then popup.data={sid=self.session.id,key=self:RollKey(),winner=r.winners[1],roll=r.best,itemText=item} end
     return popup~=nil
 end
-StaticPopupDialogs.NAUSE_SR_CONFIRM_AWARD={text="Confirm %s as winner of:\n%s\n\nThis records the award and consumes one SR for an SR win. Delivery will be tracked separately.",button1="Confirm award",button2="Cancel",timeout=0,whileDead=true,hideOnEscape=true,
+StaticPopupDialogs.NAUSE_SR_CONFIRM_AWARD={text="Confirm %s as winner of:\n%s\n\nThis records the award and consumes one SR for an SR win. Delivery will be tracked separately.",button1="Confirm Award",button2="Cancel",timeout=0,whileDead=true,hideOnEscape=true,
  OnAccept=function(dialog)
     local d=dialog.data;local r=S.session and S.session.round
     if not d or not S:IsHost() or S.session.id~=d.sid or S:RollKey()~=d.key or not r or not r.closed or #r.winners~=1 or r.winners[1]~=d.winner or r.best~=d.roll then S:Print("Award changed. Review it again.");return end
