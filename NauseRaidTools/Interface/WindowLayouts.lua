@@ -158,6 +158,9 @@ function A:RefreshWindowChrome(frame)
     if frame.nrtChrome~=true then return end
     local locked=self:WindowLocked(frame)
     frame.lockButton.locked=locked
+    for _,part in ipairs(frame.lockButton.iconParts or {}) do
+        part:SetColorTexture(locked and .94 or .84,locked and .75 or .86,locked and .40 or .89,1)
+    end
     if type(frame.resizeGrip)=="table" or type(frame.resizeGrip)=="userdata" then
         frame.resizeGrip:SetShown(self:CanResizeWindow(frame) and not locked and frame.nrtCollapsed~=true)
     end
@@ -196,7 +199,7 @@ function A:CaptureWindowBody(frame)
     end
     for _,region in ipairs({frame:GetRegions()}) do
         local kind=region:GetObjectType()
-        if region~=frame.headerBand and (kind=="FontString" or kind=="Texture") then
+        if region~=frame.headerBand and not (frame.nrtRoundRegions and frame.nrtRoundRegions[region]) and (kind=="FontString" or kind=="Texture") then
             region:SetParent(body)
         end
     end
@@ -224,6 +227,7 @@ function A:InstallWindowChrome(frame,name,button)
     frame.nrtHeader=header
     header:SetPoint("TOPLEFT",0,0);header:SetSize(frame:GetWidth(),34)
     self:StylePanel(header,34)
+    header:SetBackdropColor(.10,.105,.125,1);header.headerBand:Hide()
     frame.headerBand:Hide()
     frame.title:SetParent(header);frame.closeButton:SetParent(header)
     local level=frame:GetFrameLevel();if type(level)=="number" then header:SetFrameLevel(level+30) end
@@ -247,8 +251,8 @@ function A:InstallWindowChrome(frame,name,button)
     lock.iconParts[#lock.iconParts+1]=stroke(shackle,6,-1,2,7,.84,.86,.89)
     lock.leftStem=stroke(shackle,0,-1,2,7,.84,.86,.89)
     lock.iconParts[#lock.iconParts+1]=lock.leftStem
-    lock:SetScript("OnEnter",function() for _,part in ipairs(lock.iconParts) do part:SetColorTexture(1,1,1,1) end end)
-    lock:SetScript("OnLeave",function() for _,part in ipairs(lock.iconParts) do part:SetColorTexture(.84,.86,.89,1) end end)
+    lock:SetScript("OnEnter",function() for _,part in ipairs(lock.iconParts) do part:SetColorTexture(1,.85,.54,1) end end)
+    lock:SetScript("OnLeave",function() A:RefreshWindowChrome(frame) end)
     if kind then
         local mode=button(header,"",0,0,22,function()
             if GameTooltip:GetOwner()==frame.layoutModeButton then GameTooltip:Hide() end

@@ -25,7 +25,7 @@ function A:AnnouncementSettings()
     local source=self.state and self.state.announcementSettings
         or (not self.state and NauseRaidToolsDB and NauseRaidToolsDB.announcementSettings)
     local saved=type(source)=="table" and source or {}
-    return {tracked=saved.tracked==true,responses=saved.responses~=false,awards=saved.awards~=false}
+    return {tracked=saved.tracked==true,responses=saved.responses~=false,awards=saved.awards~=false,links=saved.links~=false}
 end
 
 function A:EditAnnouncementSetting(p)
@@ -84,8 +84,21 @@ function A:AnnouncementPackets(message,prefix)
     return packets
 end
 
-function A:SendLootAnnouncement(message,preferRaidWarning)
-    message=self:PlainAnnouncementText(message)
+-- Only use a chat link returned by the native client for the same exact
+-- item payload. Do not inject arbitrary link data or split a hyperlink.
+function A:AnnouncementItemLink(link)
+    if not self:AnnouncementSettings().links then return end
+    local original=self:EquipmentLink(link)
+    if not original then return end
+    local ok,_,native=self.Client:Call("C_Item.GetItemInfo",original)
+    if not ok then ok,_,native=self.Client:Invoke(GetItemInfo,original) end
+    local validated=ok and self:EquipmentLink(native)
+    if not validated or validated:match("|H(item:[^|]+)|h")~=original:match("|H(item:[^|]+)|h") then return end
+    return native
+end
+function A:SendLootAnnouncement(message,preferRaidWarning,linked)
+    local plain=self:PlainAnnouncementText(message)
+    if not linked or #message>255 then message=plain;linked=false end
     local legacy=SendChatMessage
     local modern=self.Client:Get("C_ChatInfo.SendChatMessage")
     local used
@@ -107,31 +120,38 @@ function A:SendLootAnnouncement(message,preferRaidWarning)
         (self:IsGameLeader() or self:IsRaidAssistant(self.me))
     if canWarn then channel="RAID_WARNING" end
     local sent=sendTo(channel)
+    if not sent and linked then
+        message=plain;linked=false;sent=sendTo(channel)
+    end
     if not sent and channel=="RAID_WARNING" then
         channel="RAID"
         sent=sendTo(channel)
     end
-    self.lastLootAnnouncement={sent=sent,api=used or "unavailable",channel=channel,bytes=#message}
+    self.lastLootAnnouncement={sent=sent,api=used or "unavailable",channel=channel,bytes=#message,linked=linked==true}
     if not sent then self:Print("Loot Council announcement could not be sent. The loot action is still recorded.") end
     return sent
 end
 
 local function announceItems(self,prefix,links,suffix,preferRaidWarning)
     if #links==0 then return end
+    -- Keep the existing concise batch announcement, reserving space for
+    -- an intact link and any "and N more" suffix. Never split a hyperlink.
     local message=prefix
+    local linked=false
     for i,link in ipairs(links) do
         local separator=i>1 and ", " or ""
         local rest=i<#links and (" and "..(#links-i).." more") or ""
         local limit=255-#message-#separator-#rest-#suffix
         if limit<4 then break end
-        message=message..separator..announcementLabel(self,link,limit)
-        -- Reserve space for the number of links left before trying the next.
+        local value=self:AnnouncementItemLink(link)
+        if not value or #value>limit then value=announcementLabel(self,link,limit) end
+        message=message..separator..value
+        linked=linked or value:find("|Hitem:",1,true)~=nil
         if i==#links or #message+#rest+#suffix+6>255 then
-            message=message..rest
-            break
+            message=message..rest;break
         end
     end
-    return self:SendLootAnnouncement(message..suffix,preferRaidWarning)
+    return self:SendLootAnnouncement(message..suffix,preferRaidWarning,linked)
 end
 
 function A:AnnounceCouncilAward(item,corrected)
@@ -140,7 +160,8 @@ function A:AnnounceCouncilAward(item,corrected)
     reason=type(reason)=="string" and self:PlainAnnouncementText(reason) or ""
     local winner=self:FullDisplayName(item.winner):gsub("[%c|]","")
     local prefix=corrected and "[Nause] Award corrected: " or "[Nause] "
-    local suffix=(corrected and " now awarded to " or " awarded to ")..winner..(reason~="" and (" - "..reason) or "").."."
+    local qty=type(item.quantity)=="number" and item.quantity>1 and (" x"..item.quantity) or ""
+    local suffix=qty..(corrected and " now awarded to " or " awarded to ")..winner..(reason~="" and (" - "..reason) or "").."."
     return announceItems(self,prefix,{item.link},suffix,true)
 end
 

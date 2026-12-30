@@ -360,7 +360,7 @@ function A:ParentVotingContent()
         if not excluded[child] then child:SetParent(surface) end
     end
     for _,region in ipairs({frame:GetRegions()}) do
-        if region~=frame.headerBand then region:SetParent(surface) end
+        if region~=frame.headerBand and not (frame.nrtRoundRegions and frame.nrtRoundRegions[region]) then region:SetParent(surface) end
     end
 end
 function A:LayoutVotingColumns(surface,compactMode)

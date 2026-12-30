@@ -196,6 +196,7 @@ function A:CanQueueTrackedLoot(entry)
     local s=self.state
     if not s or not entry or not entry.guid or entry.item or (s.retiredGUIDs and s.retiredGUIDs[entry.guid])
         or (entry.delivery and entry.delivery~="unawarded") or entry.deliveredTo then return false end
+    if self:LootItemClassification(entry.link)=="quest" then return false end
     for _,item in ipairs(s.items or {}) do if item.lootGUID==entry.guid then return false end end
     return true
 end
@@ -407,6 +408,7 @@ function A:ReduceLoot(sender, p, popupRound)
             or not integer(p.sampledAt,now-30,now+5)
             or (p.kind~="timed" and p.kind~="unbound" and p.kind~="unknown")
             or (p.kind=="timed" and not integer(p.seconds,0,604800)) then return false,"A fresh bag item reading is required." end
+        if self:LootItemClassification(link)=="quest" then return false,"Quest items and keys are kept out of loot tracking." end
         if s.retiredGUIDs and s.retiredGUIDs[p.guid] then return false,"That item copy has already been archived." end
         local existing=self:TrackedByGUID(p.guid)
         if existing then
@@ -578,6 +580,7 @@ function A:LootEvent(event, ...)
                 local link,count = text:match("^" .. pattern(prefix) .. "(.-)" .. ending .. "$")
                 link = self:EquipmentLink(link)
                 if link then
+                    if self:LootItemClassification(link)=="quest" then return end
                     local now=A.Client:Uptime()
                     local id=link:match("item:(%d+):")
                     local previous=self.pendingLootItems[id]
@@ -631,6 +634,7 @@ function A:ScanLoot()
                         if not nativeAssigned and not (self.state.retiredGUIDs and self.state.retiredGUIDs[guid]) and not self:CorpseReservation(guid,link) and (known or (single and pending and self:ShouldCollectLoot(quality,link))) then
                             if not known and not evidence.claims[guid] then
                                 evidence.claims[guid]=true;evidence.remaining=evidence.remaining-1
+                                if self.RecordCouncilBatchGUID then self:RecordCouncilBatchGUID(link:match("item:(%d+)"),guid) end
                             end
                             report[#report + 1] = {guid = guid, link = link, quality=quality,kind = kind, seconds = seconds}
                         end
@@ -699,7 +703,7 @@ function A:SendLootSamples(samples)
 end
 
 function A:TickLoot()
-    if not self.state then return end
+    if not self.state then if self.councilLootPromptContext then self:CloseCouncilLootPrompt() end;return end
     self:TickLootConfiguration()
     if not self.nrtBuildingUI and self.ui and self.ui.settingsHub and self.ui.settingsHub:IsShown() and self.settingsPage=="Loot Configuration" then self:RenderLootConfigurationUI() end
     if self.TickTradeCompletions then self:TickTradeCompletions() end
@@ -711,4 +715,5 @@ function A:TickLoot()
         self:ScanLoot()
     end
     if self.RenderLootWindows then self:RenderLootWindows() end
+    if self.TickCouncilLootPrompt then self:TickCouncilLootPrompt() end
 end

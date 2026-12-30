@@ -201,10 +201,14 @@ function A:SessionRaidSettings()
     if #missing>0 then table.sort(missing);self:Print("Skipped absent council: "..table.concat(self:DisplayNames(missing),", ")) end
     if c.lootConfiguration.automatic then
         for _,r in ipairs(c.lootConfiguration.rules) do
-            if r.action=="assign" and r.target~="@master" and not self.roster[r.target] then
-                c.lootConfiguration.automatic=false
-                self:Print("Automatic assignment paused: a saved recipient is absent. Review Loot Rules.");break
-            end
+            if r.action=="assign" then for _,reason in ipairs(self.lootRouteReasons) do
+                local route=self:LootRoute(r,reason)
+                if route and route.target~="@master" and not self.roster[route.target] then
+                    c.lootConfiguration.automatic=false
+                    self:Print("Automatic assignment paused: a saved recipient is absent. Review Loot Rules.");break
+                end
+            end end
+            if not c.lootConfiguration.automatic then break end
         end
     end
     return c
@@ -297,7 +301,7 @@ function A:RecoveryAvailable()
     self:InitStorage()
     if self.demo or not self:IsLeader() or self.state then return false end
     local saved = NauseRaidToolsDB.checkpoints[self.me]
-    return saved and (saved.protocol == self.protocol or saved.protocol == 21 or saved.protocol == 19 or saved.protocol == 18 or saved.protocol == 17 or saved.protocol == 3 or saved.protocol == 4 or saved.protocol == 5 or saved.protocol == 6 or saved.protocol == 7 or saved.protocol == 8 or saved.protocol == 9 or saved.protocol == 10 or saved.protocol == 11 or saved.protocol == 12 or saved.protocol == 13) and type(saved.state) == "table"
+    return saved and (saved.protocol == self.protocol or saved.protocol == 22 or saved.protocol == 21 or saved.protocol == 19 or saved.protocol == 18 or saved.protocol == 17 or saved.protocol == 3 or saved.protocol == 4 or saved.protocol == 5 or saved.protocol == 6 or saved.protocol == 7 or saved.protocol == 8 or saved.protocol == 9 or saved.protocol == 10 or saved.protocol == 11 or saved.protocol == 12 or saved.protocol == 13) and type(saved.state) == "table"
         and not saved.state.groupTest and saved.state.leader == self.me and type(saved.savedAt) == "number"
         and A.Client:ServerTime() >= saved.savedAt and A.Client:ServerTime() - saved.savedAt <= 43200
 end

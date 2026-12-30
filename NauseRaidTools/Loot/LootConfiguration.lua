@@ -4,6 +4,7 @@ local function clean(v,n,empty)
     if type(v)~="string" or #v>n or v:find("[%c|]") then return end
     v=v:match("^%s*(.-)%s*$");if not empty and v=="" then return end;return v
 end
+A.lootRouteReasons={"Guild Bank","Disenchant","Other"}
 local function call(fn,...)
     local ok,a,b,c,d,e,f,g,h=A.Client:Invoke(fn,...)
     if ok then return a,b,c,d,e,f,g,h end
@@ -12,21 +13,35 @@ function A:IsLootAwardReason(value)
     return value=="Disenchant" or value=="Guild Bank" or value=="Other"
 end
 function A:DefaultLootConfiguration()
-    local c={collection=true,openWindow=false,automatic=false,rules={},exceptions={}}
+    local c={collection=true,openWindow=false,automatic=false,rules={},exceptions={},bossPrompt=true}
     for q=0,5 do c.rules[q+1]={action=q<4 and "ignore" or "council",target="",reason="",note=""} end
     return c
 end
 function A:CleanLootConfiguration(c)
     if type(c)~="table" or type(c.collection)~="boolean" or type(c.openWindow)~="boolean" or type(c.automatic)~="boolean" or type(c.rules)~="table" then return end
-    local result={collection=c.collection,openWindow=c.openWindow,automatic=c.automatic,rules={},exceptions={}}
+    local result={collection=c.collection,openWindow=c.openWindow,automatic=c.automatic,rules={},exceptions={},bossPrompt=c.bossPrompt~=false}
     for key in pairs(c.rules) do if not int(key,1,6) then return end end
     for i=1,6 do
         local r=c.rules[i]
         if type(r)~="table" or (r.action~="ignore" and r.action~="council" and r.action~="assign") then return end
         local target,reason,note=clean(r.target,80,true),clean(r.reason,60,true),clean(r.note,100,true)
         if not target or not reason or not note or (reason~="" and not self:IsLootAwardReason(reason)) then return end
-        if c.automatic and r.action=="assign" and (target=="" or reason=="") then return end
-        result.rules[i]={action=r.action,target=target,reason=reason,note=note}
+        local routes={}
+        if r.routes~=nil then
+            if type(r.routes)~="table" then return end
+            for key,v in pairs(r.routes) do
+                if not self:IsLootAwardReason(key) or type(v)~="table" then return end
+                local dest,memo=clean(v.target,80,true),clean(v.note or "",100,true)
+                if not dest or not memo then return end
+                if dest~="" then routes[key]={target=dest,note=memo} end
+            end
+        elseif target~="" and reason~="" then routes[reason]={target=target,note=note} end
+        if c.automatic and r.action=="assign" and not next(routes) then return end
+        -- Legacy values are maintained for saved profiles and older local UI helpers.
+        local first=routes[reason] and reason
+        if not first then for _,key in ipairs(self.lootRouteReasons) do if routes[key] then first=key;break end end end
+        result.rules[i]={action=r.action,target=first and routes[first].target or "",reason=first or "",
+            note=first and routes[first].note or "",routes=routes}
     end
     -- Older profiles have no exceptions; retain their existing quality rules.
     if c.exceptions~=nil then
@@ -68,6 +83,7 @@ end
 function A:IsLootException(link,config)
     local id=self:LootExceptionItemID(link)
     if not id then return true end -- unreadable items must never be routed
+    if id==12662 then return true end -- Demonic Rune is for manual distribution.
     for _,excluded in ipairs((config or self:LootConfiguration()).exceptions or {}) do
         if id==excluded then return true end
     end
@@ -81,16 +97,66 @@ function A:IsDisenchantEquipment(link)
     return equip:match("^INVTYPE_")~=nil and equip~="INVTYPE_NON_EQUIP_IGNORE"
         and equip~="INVTYPE_BODY" and equip~="INVTYPE_TABARD" and equip~="INVTYPE_BAG" and equip~="INVTYPE_QUIVER"
 end
+function A:LootItemClassification(link)
+    if self.TierAwardItem and self:TierAwardItem(link) then return "council" end
+    local id=self:LootExceptionItemID(link)
+    if not id then return "unknown" end
+    if self.nativeQuestItems and self.nativeQuestItems[id] then return "quest" end
+    local name=type(link)=="string" and link:match("|h%[(.-)%]|h")
+    self.lootClassCache=self.lootClassCache or {}
+    if name then
+        local n=name:lower()
+        if n:find("key fragment",1,true) or n:find("fragment of the key",1,true) then return "quest" end
+    end
+    local cached=self.lootClassCache[id];if cached then return cached end
+    local ok,_,_,_,equip,_,classID=self.Client:Invoke(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
+    if not ok or not int(classID,0,30) then return "unknown" end
+    local category
+    if classID==12 or classID==13 then category="quest"
+    elseif (classID==2 or classID==4) and type(equip)=="string" and equip:match("^INVTYPE_") and equip~="INVTYPE_NON_EQUIP_IGNORE"
+        and equip~="INVTYPE_BODY" and equip~="INVTYPE_TABARD" and equip~="INVTYPE_BAG" and equip~="INVTYPE_QUIVER" then category="equipment"
+    -- Essence of Earth / Water are standard base-game trade goods. Other reagents
+    -- are recognised by native class, not by translated item type text.
+    elseif classID==5 or classID==7 or id==7076 or id==7080 then category="material"
+    elseif classID==9 then category="council"
+    else category="other" end
+    self.lootClassCache[id]=category
+    return category
+end
+function A:LootRoute(r,reason)
+    if not r then return end
+    if r.routes then return r.routes[reason] end
+    if r.reason==reason and r.target~="" then return {target=r.target,note=r.note or ""} end
+end
+function A:AssignLootRoute(r,reason,target,note)
+    r.routes=r.routes or {}
+    if not self:IsLootAwardReason(reason) then return end
+    if target and target~="" then r.routes[reason]={target=target,note=note or ""} else r.routes[reason]=nil end
+end
 function A:AutomaticLootRule(quality,link,config)
     local c=config or self:LootConfiguration();local r=int(quality,0,5) and c.rules[quality+1]
-    if c.automatic and r and r.action=="assign" and r.target~="" and r.reason~=""
-        and not self:IsLootException(link,c) and (r.reason~="Disenchant" or self:IsDisenchantEquipment(link)) then return r end
+    if not c.automatic or not r or r.action~="assign" or self:IsLootException(link,c) then return end
+    local category=self:LootItemClassification(link)
+    if category=="quest" or category=="unknown" or category=="council" then return end
+    local reason
+    if category=="equipment" and self:LootRoute(r,"Disenchant") then reason="Disenchant"
+    elseif category=="material" and self:LootRoute(r,"Guild Bank") then reason="Guild Bank"
+    elseif self:LootRoute(r,"Other") then reason="Other"
+    end
+    local route=reason and self:LootRoute(r,reason)
+    if route and route.target~="" then return {action="assign",target=route.target,reason=reason,note=route.note or ""} end
+end
+function A:CouncilLootRule(quality,link,c)
+    local r=int(quality,0,5) and c.rules[quality+1]
+    if not r or not c.collection or self:IsLootException(link,c) then return false end
+    local category=self:LootItemClassification(link)
+    if category=="quest" or category=="unknown" then return false end
+    return r.action=="council" or (r.action=="assign" and category=="council")
 end
 function A:ShouldCollectLoot(quality,link)
     if not self.state or not int(quality,0,5) then return false end
-    local c=self:LootConfiguration();local r=c.rules[quality+1]
-    if self:IsLootException(link,c) then return false end
-    if r.action=="council" then return c.collection and self.state.autoCollect~=false end
+    local c=self:LootConfiguration()
+    if self:CouncilLootRule(quality,link,c) then return self.state.autoCollect~=false end
     return self:AutomaticLootRule(quality,link,c)~=nil
 end
 function A:CaptureLootPolicy(entry)

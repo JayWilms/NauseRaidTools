@@ -319,7 +319,7 @@ function A:BuildResponseCards(u,p,text,button,edit)
             control:SetScript("OnEnter",function(b)
                 if not b.reason then return end
                 GameTooltip:SetOwner(b,"ANCHOR_TOP")
-                GameTooltip:SetText(b.reason,1,.8,.4,true);GameTooltip:Show()
+                GameTooltip:SetText(b.reason);GameTooltip:Show()
             end)
             control:SetScript("OnLeave",function() GameTooltip:Hide() end)
             card.buttons[i]=control

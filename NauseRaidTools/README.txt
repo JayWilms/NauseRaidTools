@@ -1,4 +1,4 @@
-Nause Raid Tools v0.12.0-beta.15
+Nause Raid Tools v1.0.0
 World of Warcraft: Forever (1.60.1)
 
 Built by the Nause guild for our own raids. Nause Raid Tools brings Loot
@@ -22,12 +22,15 @@ GETTING STARTED
   members, edit loot rules and paste Copy Raid Setup for NRT. Review and
   start the raid to open the assignment board with Pre-Pull Check.
 
-WHAT'S NEW IN BETA.14
-- Fixed an error when SoftRes Awards refreshed with no trade window open.
-- Capitalised Test on the Loot Council and SoftRes Start and End buttons.
-- Standardised capitalisation across buttons, tabs, dropdowns and window titles.
+FIRST OFFICIAL RELEASE
+- NRT combines Loot Council, Soft Reserve, loot tracking, assignments and
+  ready checks, with personal tier goals and role-based consumable checks.
+- Updated rounded metallic UI, simultaneous automatic award routes, quest/key
+  collection without tracking, clickable announcements and distribution prompt.
+- All raid members should use v1.0.0 (protocol 23). Update between raids,
+  not during an active session. Existing SavedVariables are retained.
 
-See CHANGELOG.txt for the full history.
+See CHANGELOG.txt for release notes.
 
 REPORTING ISSUES
 When reporting a problem, include the addon version, whether you were solo

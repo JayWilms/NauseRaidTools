@@ -1,8 +1,8 @@
 local _, A = ...
 NauseRaidTools = A
 A.displayName = "Nause Raid Tools"
-A.version = "0.12.0-beta.43"
-A.protocol = 22
+A.version = "1.0.0"
+A.protocol = 23
 A.defaultResponseDuration = 180
 A.confirmationDialogs = {}
 A.responses = {"BIS", "Upgrade", "Minor Upgrade", "Off-Spec", "PvP", "Pass"}

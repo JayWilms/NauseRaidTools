@@ -2,11 +2,11 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current testing build: 0.12.0-beta.43**, protocol 22. Update all raid members between raids; do not upgrade during an active session.
+**Current official release: 1.0.0**, protocol 23. Update all raid members between raids; do not upgrade during an active session.
 
 ## Download and install
 
-[Download Beta 43](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-0.12.0-beta.43.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
+[Download v1.0.0](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-1.0.0-Release.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
@@ -18,6 +18,14 @@ SoftRes includes raid loot catalogues for Barrow Deeps, Hyjal Summit and Onyxia�
 LC settings remain in NauseRaidToolsDB. SoftRes retains NauseSoftReserveDB and its data format. WoW does not automatically transfer the old companion's SavedVariables file; retain it if historical data needs a one-time manual transfer.
 
 ## Patch notes
+
+### 1.0.0 — First official release
+
+- Refined charcoal and gold UI with rounded windows, buttons and loot cards, thin outlines, and compatible permission tooltips.
+- Simultaneous Guild Bank, Disenchant and Other automatic award routes in Quality Rules; equipment and materials are routed separately.
+- Eligible quest items and key fragments are automatically collected without entering NRT loot tracking or council voting.
+- Distribute Now / Distribute Later prompt for confirmed council loot from bosses and trash; clickable item announcements with fallback.
+- Existing raid tools, tier goals, consumable checks, SoftRes, and all previous fixes included. Protocol 23; update between raids.
 
 ### 0.12.0-beta.43
 
@@ -110,7 +118,7 @@ Group changes, native trade evidence and full-raid load still require in-game te
 
 ## Development
 
-The source snapshot in this repository is Alpha 129. The `dist` directory contains the packaged beta builds, including their addon Lua source and changelogs.
+The source snapshot in this repository is the official v1.0.0 release. The `dist` directory contains the official release and historical packaged builds, including their addon Lua source and changelogs.
 
 ```text
 python -m pip install -r qa/requirements.txt

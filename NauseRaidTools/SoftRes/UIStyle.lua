@@ -8,8 +8,9 @@ local function button(parent)
     local t=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
     t:SetPoint("LEFT",5,0);t:SetPoint("RIGHT",-5,0);t:SetJustifyH("CENTER");t:SetMaxLines(1)
     b:SetFontString(t);b:SetNormalFontObject("GameFontHighlightSmall");b:SetHighlightFontObject("GameFontHighlightSmall");b:SetDisabledFontObject("GameFontDisableSmall")
-    b:SetHighlightTexture("Interface/Buttons/WHITE8X8","ADD");b:GetHighlightTexture():SetVertexColor(.35,.39,.45,.18)
+    b:SetHighlightTexture("Interface/Buttons/WHITE8X8","ADD");b:GetHighlightTexture():SetVertexColor(.75,.56,.27,.19)
     b:SetPushedTexture("Interface/Buttons/WHITE8X8");b:GetPushedTexture():SetVertexColor(.02,.025,.03,.6)
+    if A.DecorateMetalButton then A:DecorateMetalButton(b) end
     if A.TrackAddonText then A:TrackAddonText(t);A:TrackAddonButton(b) end
     return b
 end

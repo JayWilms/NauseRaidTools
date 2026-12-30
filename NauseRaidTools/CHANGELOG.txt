@@ -1,366 +1,49 @@
-Nause Raid Tools changelog
-==========================
+Nause Raid Tools — Release Changelog
+=====================================
 
-0.12.0-beta.43
-- Add Major Troll's Blood as an optional health regeneration suggestion for melee and tank profiles; lesser ranks fill the same slot. Add Mageblood to mana-using melee and tank profiles, including Feral Cat and Bear.
-- Remove the red missing-food cross from the suggested food icon; leave the icon dimmed while preserving food requirement counts and announcements. Unknown food data still has an unknown marker.
+1.0.0 — First official release
+-------------------------------
 
-0.12.0-beta.42
-- Order consumables by effect: agility/crit, strength, attack power, other offensive effects, defensive effects, then regeneration. Alternative items retain their intended slot order.
-- Move Dragonbreath Chili into a second Food slot for melee and tank profiles, and display it there whenever detected. Chili does not satisfy the normal food requirement.
+RAID TOOLS
+- Loot Council with loot responses, council voting, award history, trade
+  tracking and personal tier goals.
+- Raid assignments, pre-pull checks, ready checks and role/spec-based
+  consumable suggestions.
+- Integrated Soft Reserve with raid catalogues, reservations and awards.
 
-0.12.0-beta.41
-- Remove Stoneshield potions and short Juju effects from Raid Check. Ignore detected consumable auras with a known full duration of two minutes or less; long buffs nearing expiry remain visible.
-- Tank defense slot uses Elixir of the Phalanx, or the actual Greater Defense / Greater Fortitude icon as an alternative. Stronger alternatives take priority over lesser ones; multiple active defensive elixirs remain visible.
+USER INTERFACE
+- Refined charcoal and antique-gold metallic UI with subtly rounded windows,
+  side panels, loot cards and buttons; thin single outlines, softer window
+  controls and retained metallic gradients.
+- Gold hover accents, pressed and disabled styling, cleaner title controls
+  and gold locked padlocks. Existing colours, toggles and layouts retained.
+- Restricted Loot and Voting buttons visibly dim with compatible permission
+  tooltips; fixed tooltips on disabled loot response buttons.
 
-0.12.0-beta.40
-- Detect the local player's active specialization or dominant talent tree when the client exposes these APIs. Fall back to a single selected LFG role when no spec or group role is known.
-- Right-click a player name in Raid Check to select a local, per-character consumable profile override, Automatic or Detected only. Show the selected profile and its source on hover.
-- Group roles remain authoritative in automatic mode; no remote inspection, role changes or new addon messages.
+LOOT HANDLING
+- Configure Guild Bank, Disenchant and Other together on each quality row.
+  Equipment goes to Disenchant, materials (including Essences) to Guild Bank,
+  and Other is an optional fallback. Saved single-recipient rules migrate.
+- Eligible quest items and key fragments are automatically collected by the
+  Master Looter when Automatic Collection is enabled, but never tracked,
+  announced, awarded through NRT or included in Loot Timer, Responses,
+  Voting, History or the distribution prompt.
+- Explicit Item Exceptions still override collection; Demonic Runes remain
+  manual. Recognised tier tokens and recipes remain council eligible under
+  the relevant rules. Native game eligibility and loot threshold apply.
+- Optional Distribute Now / Distribute Later prompt after collecting
+  confirmed council loot from bosses or trash. Releases only the presented
+  batch; Queue All remains available. Ambiguous batches stay in Loot Timer.
+- Loot announcements attempt native clickable item links, with a plain-text
+  fallback for explicit chat API errors and a setting to disable links.
+  Automatic award announcements show stack quantities where applicable.
 
-0.12.0-beta.39
-- Merge Elixirs and Other into one Consumables column with nine shared icon slots, keeping Flask and Food separate.
-- Keep suggested positions together and pool spare capacity for other active buffs; preserve requirement checks and overflow tooltips. Slightly reduce window width. No network changes.
+COMPATIBILITY
+- First official release: 1.0.0, including the final rounded UI and tooltip fixes.
+- Protocol 23 is unchanged from beta.44/45; make sure everyone updates
+  before the next raid. Do not update during an active session.
+- Existing SavedVariables, raid settings and history remain intact.
+- Lua syntax and simulated routing tests passed. Live client testing of
+  the newest interface, quest pickup and item links is still required.
 
-0.12.0-beta.38
-- Add optional SnP-inspired role and spec consumable slots; match imported specs or use assigned roles and class suggestions where appropriate.
-- Dim missing suggested consumables, show detected alternatives with amber borders, and retain red expiry borders. Unknown or shared item sources remain identified as such.
-- Expand to five elixir and four other slots with separate overflow counts; brighten inactive raid buff icons. Preserve existing required food and flask/elixir checks and announcement behavior. No new addon messages.
-
-0.12.0-beta.37
-- Combine Raid Buffs and Consumables into one compact Raid Check table with six raid buff icons, flask, elixirs, food and other consumables.
-- Move durations to hover tooltips; red borders indicate buffs expiring within three minutes.
-- Retain By Issue and Issues Only views, combine issue announcements and widen control labels. No protocol changes.
-
-0.12.0-beta.36
-- Add a Consumables tab to Raid Check with flask, elixir, food and other active buffs, native item icons, tooltips and remaining time.
-- Reuse Stock and Pull catalogue data without requiring Stock and Pull. Shared or unidentified effects use aura icons.
-- Distinguish missing requirements from unavailable aura/item data. Existing food and flask-or-elixir requirements also apply. No new addon messages or protocol changes.
-
-0.12.0-beta.35
-- Prioritise recovery checks and verified backup transfers without raising the network send rate.
-- Begin peer-check and backup timeouts after the request is transmitted, not when queued. Allow longer waits, reset the backup inactivity timer as fragments arrive, and pause timeouts during combat/loading.
-- Show recovery queue, peer reply and fragment progress in the UI and diagnostics; prioritise the restored public snapshot.
-- Block stale manual resume immediately when a peer reports a newer revision. No protocol or SavedVariables format change.
-
-0.12.0-beta.34
-- Replace the six Season 1 Tier Goals armour icons with the approved original gold silhouettes, including two separate shoulder plates.
-- Selected icons are bright gold; unselected icons are muted. Applies to the raid prompt and Settings, with no changes to saved goals or protocol.
-
-0.12.0-beta.33
-- Redraw shoulder icon as a separated pair of original spiked pauldrons. No functionality changes.
-
-0.12.0-beta.32
-- Tier column shows selected-slot progress (e.g. 3/4), Not Set, 0 wanted, or Waiting for entirely unconfirmed gear; no stars or question marks.
-- Compact hover tooltip shows each slot's Equipped, Awarded, Needed, Not Wanted or Unknown status. Equipment and award overlap is counted once.
-- Solo Test reads the player's saved goal and actual gear locally. Simulated players have sample goals and progress; test awards affect only that session, not saved history.
-- No protocol or saved goal format change.
-
-0.12.0-beta.31
-- Redraw the Tier Goals shoulder icon as one angular layered plate pauldron. No functionality changes.
-
-0.12.0-beta.30
-- Original NRT gold armour slot icons and gold checkbox graphics in Tier Goals, both the raid-entry prompt and Settings.
-- Same layout, saving, networking and protocol.
-
-0.12.0-beta.29
-- Fix Tier Goals dropdown construction passing its width instead of the button factory, preventing NRT from opening.
-- No saved data or protocol changes.
-
-0.12.0-beta.28
-- Personal tier goals: first entry to a recognised Forever tier raid prompts for desired body slots. Save per character and tier; Postpone suppresses the prompt for the current raid visit.
-- Settings > Tier Goals and /nrt tiergoals (also /nrt testtier) allow editing or manually previewing the same prompt, without changing the loot response window.
-- One Tier column in Voting combines distinct selected slots equipped or recorded as awarded. Asterisk = award-only potential coverage; question mark = unconfirmed gear. Hover for detailed equipped/award/wanted slots.
-- Tier catalogue supports independent tiers per season, flexible slot lists, raid aliases and token/armour IDs. All variants of a tier share goals.
-- Goals synchronise as small masks only when needed/changed, through existing background snapshots. Protocol remains 22; update all players between raids.
-
-0.12.0-beta.27
-- Voting now separates equipped Forever Tier 1 pieces from slots awarded in NRT history, including tokens. Equipped PUG pieces appear even without NRT history.
-- Only compact changed tier IDs are sent in the background when relevant tier loot is tracked or open. Incomplete gear scans are shown as unknown; bags are not scanned.
-- Start equipment comparisons while loot is tracked; responses omit links already confirmed in the host cache and include only missing or changed gear. Responses do not wait for snapshots.
-- Protocol remains 22. Update all raid members between raids for full tier reporting.
-
-0.12.0-beta.26
-- Queue All sends only the session ID and selected NRT tracking IDs to the host; the host resolves GUIDs from the existing loot records and validates the entire batch.
-- Reuse the authoritative cached response duration and raid membership when unchanged, along with existing links, GUIDs, response options and voting rules.
-- Send changed settings/membership explicitly. Missing or stale baselines continue to use normal resynchronisation.
-- Protocol 22: all raid members must update before the next shared raid/test. Protocol 21 local checkpoints can be manually resumed after updating; do not upgrade during an active raid.
-
-0.12.0-beta.25
-- Reserve existing burst capacity for loot releases, responses and council votes; routine bag/sync traffic is lower priority.
-- Use the existing larger fragment size for all protocol-21 messages, not just loot releases.
-- Ordinary responses no longer resend unchanged private ballots; vote invalidation and recovery still use authoritative versions.
-- Coalesce repeated assignment sync and preserve distinct private voting views in pending batches.
-- Lockdown and rate-limit rejections use separate retry pacing; no increase to maximum sustained send rate.
-- Diagnostics shows per-kind traffic, lockdown counts and avoided duplicate updates.
-
-0.12.0-beta.24
-- Fix trade receipt verification on clients that reject GUID reads for empty bag slots.
-- Preserve NRT offer tracking when the trade hyperlink differs only in colour markup.
-- Report the most recent delivery confirmation stage in Diagnostics.
-- No changes to delivery authority or communication protocol.
-
-0.12.0-beta.23
-- Prevent secondary rendering errors if UI construction is incomplete, including the SoftRes test button and buff reminders.
-- Hide unfinished windows and guard background UI updates without stopping session synchronisation.
-- Retains beta.22 trade warning repair; no protocol change.
-
-0.12.0-beta.22
-- Fixed repeated TradeWarningKey errors after native Master Loot awards without bag GUIDs.
-- Trade warnings skip delivered or unidentifiable items and continue checking real pending trades.
-
-0.12.0-beta.21
-- Review & Start Raid always displays the configured response timer in the Seconds field, even when not editing.
-- Aligned Edit Timer and Apply Timer and corrected the label position when skipping roster import.
-
-0.12.0-beta.20
-- Item Exceptions accepts exact item names when known to the game client, local bags or loaded raid catalogue.
-- Unresolved or locally ambiguous names require an item link or ID; no loot-rule or sync changes.
-
-0.12.0-beta.19
-- Item Exceptions now show the game item icon alongside its name and ID, with an item tooltip on hover.
-- No loot-rule or sync changes.
-
-0.12.0-beta.18
-- Added Item Exceptions under Loot Rules: add items by link, ID or drag and exclude them from automatic collection and awards.
-- Disenchant auto-awards now require weapon or armour equipment; consumables, materials and unreadable item types remain manual.
-- Guild Bank and Other follow quality rules and respect exceptions. Exceptions are saved with raid settings/profiles.
-- Updated loot-rule sync compatibility; all raid members must update.
-
-0.12.0-beta.17
-- My Assignments can now resize all the way to the right screen edge, allowing it to align with the Compact Timer window.
-
-0.12.0-beta.16
-- Active assignments are scoped to the current group rather than the last saved raid.
-- New groups start blank; leaving clears personal assignments without deleting saved plans.
-- Importing or loading a plan starts a fresh assignment session.
-- Added End Assignment Session for the group leader, with confirmation and a shared reset.
-- Current assignments recover within the same group, including leader changes.
-- All group members should update for the new assignment sync format.
-
-0.12.0-beta.15
-- Fixed Auto Invite errors caused by restricted whisper text or sender names.
-- Restricted whispers are ignored safely; existing invite rules are unchanged.
-
-0.12.0-beta.14
-- Fixed an error when SoftRes Awards refreshed with no trade window open.
-- Capitalised Test on the Loot Council and SoftRes Start and End buttons.
-- Standardised capitalisation across buttons, tabs, dropdowns and window titles.
-
-0.12.0-beta.13
-- Settings keeps the sidebar and uses tabs for related controls. Display,
-  Session, Raid Tools, Loot Rules, Responses, Council and Advanced have tabs.
-- Personal response colours and the live preview appear together.
-- Trade warnings and timing share a page, as do raid announcements.
-  Sync, version checks and diagnostics are grouped under Troubleshooting.
-- Automatic Collection has its own control in Loot Rules and in Loot
-  Management, so both windows can display the current setting.
-
-0.12.0-beta.12
-- Loot History puts the item icon and name first, followed by the winner,
-  response, date and time. Existing filters and audit actions are available.
-- SoftRes Reservations and Awards use the loot card styling. Reserved and
-  selected items are highlighted, with counts and delivery status visible.
-- Pre-Pull Check shows issue cards with status icons and keeps assignment
-  actions below the list. My Assignments matches the compact card styling.
-- Raid Check keeps its buff grid and marks rows that need attention.
-- Loot Management shows the item, holder, winner and delivery status.
-  Confirm delivered is highlighted when available. Holder corrections
-  show the current and proposed holder before you confirm.
-
-0.12.0-beta.11
-- Full and Compact remember separate window positions for Voting and Timer.
-  The Timer also restores the size saved for each layout.
-
-0.12.0-beta.10
-- Narrowed Response and widened Equipped in Voting so the full heading fits.
-- Tier Progress shows projected gains with a plain-text arrow.
-- Use the title-bar icon beside the padlock to switch between Full and Compact
-  in Voting and Timer.
-- Open Loot sits below the scrolling list in both Timer layouts.
-
-0.12.0-beta.9
-- Voting, Loot and Trade Timer now use the same item-card styling as
-  Responses. Trade Timer includes its Full/Compact layout switch.
-- Tier Progress appears after Equipped in Voting. For known Forever
-  Tier 1 pieces and tokens, it shows tracked slots, projected gains
-  and duplicate slots using NRT award history. Hover to see the
-  recorded breakdown. No inventory scans or extra messages.
-
-0.12.0-beta.8
-- Pick an automatic award recipient from the current raid roster or
-  choose Current Master Looter. The picker checks that the selected
-  player is still in the raid before saving.
-
-0.12.0-beta.7
-- Hover over an item icon to preview the drop and compare equipped gear
-  automatically. The right-hand panel shows the drop when available.
-- Use Show Tooltip or Hide Tooltip in Loot Responses to control the
-  right-hand panel without opening Settings.
-
-0.12.0-beta.6
-- Fixed a tooltip stack overflow when Auctionator or another tooltip addon
-  triggers item-data callbacks while NRT is drawing an item tooltip.
-
-0.12.0-beta.5
-- Hover over the item icon in Loot Responses to compare the drop with
-  equipped gear in the game tooltip.
-- Settings > Display has a per-character Response Tooltip Panel switch
-  for the right-side item preview.
-
-0.12.0-beta.4
-- Loot responses now default to 180 seconds per player, including solo
-  and group tests. Saved raid timers and profiles keep their values.
-
-0.12.0-beta.3
-- Hover over the item icon or name to preview loot in the right-hand panel.
-  A floating tooltip appears only when that panel cannot show the item.
-- Response buttons share the available card width.
-
-0.12.0-beta.2
-- Loot responses now use one scrollable card per item, with its own timer,
-  response buttons and optional note. Cards replace both old layouts.
-- Answered cards collapse and show your choice. You can change your
-  response while the item is still open.
-- Select an item to pin its tooltip when space allows, or hover over a
-  card to see its tooltip.
-
-0.12.0-beta.1
-- Loot Council releases take priority over routine sync. Queue All sends
-  fewer message fragments and skips resending voting details for older
-  items.
-- Raider Diagnostics shows how long the local response popup took to appear
-  after the host released the loot. Each player still gets their full
-  response countdown.
-- The full Response window pins the selected item’s tooltip and grows to
-  fit it where screen space allows. Scrollbars across the addon now drag
-  top to bottom.
-- The final raid review has an Edit Timer shortcut. Settings now separates
-  saved council from this raid’s council and shows the correct Automatic
-  Collection setting in Loot Rules.
-- Session groups pre-raid checks and recovery separately. Display uses one
-  layout preview and collapses reset options. Response Timing stays at the
-  top of Responses.
-- Reset Voting and Resume Voting are beside the selected item. Resetting
-  clears that item’s votes and keeps raid responses.
-- Loot Council awards, automatic awards and corrections use Raid Warning
-  when the host has permission, with raid chat as a fallback. Alerts and
-  Announcements describe who sees each message.
-- Raid Tools puts Raid Check and Assignments at the top, with buff and
-  consumable requirements collapsed. An optional setting lets /rc and
-  /readycheck open NRT’s Raid Check window.
-
-0.12.0-alpha.148
-- Loot Council now opens to one setup flow: assign council from the live
-  raid roster, edit loot rules, import website assignments and review.
-- The in-game Master Looter is selected automatically when available.
-  Regular council members start checked. Past council members are marked
-  for quick selection and stand-ins do not change the regular list.
-
-0.12.0-alpha.147
-- Start Raid combines the website roster and assignment import with Loot
-  Council startup and opens the assignment board with Pre-Pull Check.
-- Raid setup can change quality rules, auto-award recipients and award
-  reasons. Edit Loot Options returns to the current setup after saving.
-
-0.12.0-alpha.146
-- The Master Looter can right-click a raider in Voting to change their response
-  before awarding. Notes and gear are kept. Affected ballots are cleared.
-
-0.12.0-alpha.145
-- Council can vote for raid members who have not responded. The Master Looter
-  can award to them after responses close. Awards record No response.
-- Pass and Auto Pass remain ineligible.
-
-0.12.0-alpha.144
-- Voting shows equipped gear for relevant loot slots before a raider responds,
-  including Auto Pass and No Popup rows, when their addon reports it.
-- Background gear reports are batched and leave response and vote priority intact.
-
-0.12.0-alpha.143
-- Restored item tooltips in the Timer window for Loot Council and Soft Reserve,
-  in both compact and full layouts.
-
-0.12.0-alpha.142
-- Read hours and minutes together in trade tooltips, including "3 hrs 3 min".
-- Close trade warnings when a current reading is outside the warning threshold.
-
-0.12.0-alpha.141
-- Keeps the first missing-player notice and filters duplicate notices.
-- Stops sends to that player until their connection is confirmed again.
-
-0.12.0-alpha.140
-- Stops queued addon whispers to disconnected raid members and backs off
-  when the game reports that a recent whisper recipient is unavailable.
-
-0.12.0-alpha.139
-- Soft Reserve now includes 27 more Hyjal Summit drops, bringing the raid
-  catalogue to 220 items.
-- Loot Council Test now uses 27 real WoW: Forever raid drops, including six
-  tier tokens and a mix of off-set gear, weapons, trinkets, relics and
-  recipes.
-- The test starts with chest tokens for all three tier groups alongside
-  off-set chest pieces, including Ironoak Breastplate and Wildfang Chainmail.
-
-0.12.0-alpha.138
-- Loot responses wait until a raider is alive and out of the loading screen.
-  If the timer already started, the popup resumes with the time remaining.
-- Master Looters can use Reopen pending in the Loot window to give unanswered
-  raiders a fresh countdown while preserving existing responses, council votes
-  and awards.
-
-0.12.0-alpha.137
-- Council votes and the voter’s confirmation now take priority over background
-  addon traffic.
-- The Vote button shows Sending immediately. The Voting window advances after
-  the host confirms the vote.
-- Diagnostics shows click-to-confirm time on the voter’s client.
-
-0.12.0-alpha.136
-- Each raider gets the full configured response time from when their loot
-  popup appears.
-- The Voting window shows responses, active timers, missing popup
-  confirmations and timeouts for the selected item.
-- Host Diagnostics shows anonymous per-raider popup and confirmation timings
-  alongside Queue All send time.
-- Everyone in the raid needs alpha.136 or later for the updated Loot Council
-  protocol.
-
-0.12.0-alpha.135
-- Queue All now prioritises loot release requests and sends the loot list and
-  response rounds in whichever combination uses fewer addon messages.
-- Diagnostics now shows how long the host took to send the latest loot release
-  and how many message fragments it used.
-
-0.12.0-alpha.134
-- Copy the saved roster and assignments together from the website, then review
-  and load them in one addon import.
-- The Loot Timer only collects new bag items when there is pickup evidence
-  from the current loot session. Existing timers still refresh.
-
-0.12.0-alpha.132
-- Assigned Buffs can now cast Greater Blessing of Kings, Might or Wisdom when
-  the same Blessing is assigned to the whole class and a group cast saves
-  mana.
-- Prayer of Fortitude, Prayer of Spirit, Gift of the Wild and Arcane
-  Brilliance can now refresh buffs across the raid on WoW: Forever.
-- The buff window compares live mana costs and checks reagents and spell
-  ranks. It uses the single-target buff when the group cast would cost the
-  same or more, a reagent is missing, or the group spell would be weaker.
-
-0.12.0-alpha.130
-- Added 283 WoW: Forever drops to Soft Reserve across Barrow Deeps, Hyjal
-  Summit and Onyxia’s Lair.
-- Barrow Deeps covers the first five bosses and raid trash. Loot from the
-  locked bosses is still pending.
-
-0.12.0-alpha.129
-- Added Paladin Judgement assignments for Wisdom, Light and the Crusader.
-- Boss Judgements inherit Raid-Wide assignments and can be overridden for
-  individual encounters.
-
-0.12.0-alpha.128
-- Reorganised SoftRes setup and player review.
-- Added a per-item reserve limit.
-- Kept item rarity colours in the Loot and Timer windows.
-
+Previous alpha/beta changelogs remain in the original pre-release builds.

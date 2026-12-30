@@ -32,7 +32,7 @@ local function showsSettingsGroup(tab,name)
 end
 local togglePath="Interface\\AddOns\\NauseRaidTools\\Assets\\"
 local function switch(control)
-    control:SetSize(76,26);control:SetBackdrop(nil)
+    control:SetSize(76,26);control:SetBackdrop(nil);if control.nrtMetalShine then control.nrtMetalShine:Hide() end;control:SetAlpha(1)
     control:GetHighlightTexture():SetAlpha(0);control:GetPushedTexture():SetAlpha(0)
     control.track=control:CreateTexture(nil,"BACKGROUND");control.track:SetSize(40,20);control.track:SetPoint("LEFT",4,0)
     control.track:SetTexture(togglePath.."TogglePill.tga");control.track:SetVertexColor(.055,.06,.07,1)
@@ -521,6 +521,7 @@ function A:BuildSettingsUI(u,window,text,button,edit)
         {"awards","Item Awards","Show winners on screen. Includes corrected awards and automatic awards. Uses raid chat if the host cannot send Raid Warnings.",38},
         {"responses","Responses Open","Post when the Master Looter releases items for responses.",166},
         {"tracked","Tracked for Council","Post when items first become available to queue for council.",239},
+        {"links","Clickable Item Links","Try native item links; use plain text when the chat API reports an error.",312},
     }) do
         local key=option[1]
         local control=button(announcements,"",0,0,76,function()
@@ -529,7 +530,7 @@ function A:BuildSettingsUI(u,window,text,button,edit)
         switch(control);u.announcementToggles[key]=control
         row(announcements,option[2],option[3],option[4],control,76)
     end
-    announcements:SetHeight(308)
+    announcements:SetHeight(385)
     local council=u.settingsPages.Council.content;u.councilSettingsContent=council;u.councilSettingsScroll=u.settingsScrolls.Council
     u.councilMembershipHeading=section(council,"Saved Council",0)
     u.masterCouncil=text(council,"",11,0,-36,690)
@@ -1861,7 +1862,7 @@ function A:BuildRaidSetupUI(u,window,text,button)
     end
 
     text(p.loot,"Automatic Council Collection",12,0,0,580)
-    text(p.loot,"Collect eligible council items, then Queue to open responses.",11,0,-24,580)
+    text(p.loot,"Collect council loot for responses and eligible quest/key items without tracking.",11,0,-24,580)
     p.collection=button(p.loot,"",610,0,76,function()
         local cfg=A.raidSetupDraft.settings.lootConfiguration
         cfg.collection=not cfg.collection;A:RenderRaidSetup()
@@ -1896,12 +1897,21 @@ function A:BuildRaidSetupUI(u,window,text,button)
             rule.action=action
             if cfg.automatic and not A:CleanLootConfiguration(cfg) then cfg.automatic=false end
             A:RenderRaidSetup()
-            if action=="assign" and rule.reason=="" then A:OpenLootReason(index,A.raidSetupDraft) end
+            
         end,button)
-        local recipient=button(p.loot,"Edit Recipient & Reason",486,-y,204,function()
-            A:OpenLootReason(index,A.raidSetupDraft)
-        end)
-        p.rules[i]={action=control,recipient=recipient}
+        control:SetWidth(155);control:ClearAllPoints();control:SetPoint("TOPLEFT",148,-y)
+        local row={action=control,routes={}}
+        for n,reason in ipairs(A.lootRouteReasons) do
+            local key=reason
+            local recipient=button(p.loot,"None",312+(n-1)*126,-y,122,function() end)
+            A:BindSettingsDropdown(recipient,function() return A:LootRouteRecipientChoices() end,function(target)
+                A:SelectLootRouteRecipient(index,key,target,A.raidSetupDraft)
+            end,button)
+            row.routes[key]=recipient
+            local heading=text(p.loot,key,10,312+(n-1)*126,-y+14,122)
+            row.routes[key].nrtRouteHeading=heading
+        end
+        p.rules[i]=row
     end
     text(p.loot,"Set a recipient and reason for each auto-award rule before turning Automatic Awards on.",10,0,-430,690)
 
@@ -1993,8 +2003,10 @@ function A:RenderRaidSetup()
         local row=p.rules[i]
         row.action:SetText(rule.action=="assign" and "Auto-Award to Recipient" or
             rule.action=="council" and "Collect for Council" or "Leave Alone")
-        row.recipient:SetShown(rule.action=="assign")
-        row.recipient:SetText(rule.target=="@master" and "Master Looter" or
-            rule.target~="" and self:FullDisplayName(rule.target) or "Set recipient & reason")
+        for _,reason in ipairs(self.lootRouteReasons) do
+            local control=row.routes[reason];local route=self:LootRoute(rule,reason)
+            control:SetShown(rule.action=="assign");control.nrtRouteHeading:SetShown(rule.action=="assign")
+            control:SetText(self:LootRouteRecipientLabel(route and route.target))
+        end
     end
 end

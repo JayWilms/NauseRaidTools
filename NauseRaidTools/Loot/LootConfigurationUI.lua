@@ -9,6 +9,7 @@ function A:LootQualityLabel(index) return qualities[index] end
 local function recipientChoices()
     local choices=A:RaidMemberChoices("recipient")
     table.insert(choices,1,{"Current Master Looter","@master"})
+    table.insert(choices,1,{"None",""})
     return choices
 end
 
@@ -108,6 +109,23 @@ function A:RemoveLootException(id)
     return false
 end
 
+function A:LootRouteRecipientChoices() return recipientChoices() end
+function A:LootRouteRecipientLabel(target) return target and target~="" and recipientLabel(target) or "None" end
+function A:SelectLootRouteRecipient(index,reason,target,draft)
+    if not self:CanConfigureRaid() or (target~="" and not recipientAvailable(target)) then return false end
+    local c=draft and self.Copy(draft.settings.lootConfiguration) or self:LootConfiguration()
+    local r=c.rules[index]
+    if not r or r.action~="assign" then return false end
+    local old=self:LootRoute(r,reason)
+    self:AssignLootRoute(r,reason,target,old and old.note or "")
+    if c.automatic and not self:CleanLootConfiguration(c) then c.automatic=false;self:Print("Automatic awards paused: set a recipient before enabling.") end
+    if draft then
+        local valid=self:CleanLootConfiguration(c)
+        if not valid then return false end
+        draft.settings.lootConfiguration=valid;self:RenderRaidSetup();return true
+    end
+    return self:SaveLootConfiguration(c)
+end
 function A:BuildLootConfigurationUI(u,window,text,button,edit,dropdown,position,section,row,switch)
     local content=u.settingsPages["Loot Configuration"].content
     u.lootConfigGroups={}
@@ -122,10 +140,14 @@ function A:BuildLootConfigurationUI(u,window,text,button,edit,dropdown,position,
         c.collection=not collectionEnabled(A,c)
         A:SaveLootConfiguration(c)
     end);switch(u.lootCollection)
-    row(collection,"Automatic Collection","Follow Quality Rules to collect eligible loot. Council items go to the Master Looter for voting.",0,u.lootCollection,76)
+    row(collection,"Automatic Collection","Collect council loot for voting and eligible quest/key items for manual distribution; quest/key items are never tracked.",0,u.lootCollection,76)
     u.lootAutomatic=button(collection,"",0,0,76,function() local c=A:LootConfiguration();c.automatic=not c.automatic;A:SaveLootConfiguration(c) end);switch(u.lootAutomatic)
     row(collection,"Automatic Awards","Items set to Auto-Award to Recipient go straight to that player, without a council vote. Set a recipient and reason first.",72,u.lootAutomatic,76)
-    u.lootRoutingStatus=text(collection,"",11,0,-141,690);position(u.lootRoutingStatus,collection,0,141,function(w) return w end,44);u.lootRoutingStatus:Hide()
+    u.lootBossPrompt=button(collection,"",0,0,76,function()
+        local c=A:LootConfiguration();c.bossPrompt=not c.bossPrompt;A:SaveLootConfiguration(c)
+    end);switch(u.lootBossPrompt)
+    row(collection,"Loot Distribution Prompt","Show newly collected council loot after a corpse closes. Distribute now or leave it in the timer.",144,u.lootBossPrompt,76)
+    u.lootRoutingStatus=text(collection,"",11,0,-213,690);position(u.lootRoutingStatus,collection,0,213,function(w) return w end,44);u.lootRoutingStatus:Hide()
     local rules=group("rules")
     u.lootQualityRows={}
     for i=1,6 do
@@ -133,20 +155,28 @@ function A:BuildLootConfigurationUI(u,window,text,button,edit,dropdown,position,
         r.title=text(rules,qualities[i],12,0,0,170)
         r.action=button(rules,"",0,0,180,function() end)
         dropdown(r.action,{{"Ignore","ignore"},{"Collect for Council","council"},{actions.assign,"assign"}},function(value) local c=A:LootConfiguration();c.rules[index].action=value
-            if value=="assign" and c.automatic and (c.rules[index].target=="" or c.rules[index].reason=="") then c.automatic=false;A:Print("Automatic awards paused. Choose the recipient and reason, then enable them again.") end
+            if value=="assign" and c.automatic and not A:CleanLootConfiguration(c) then c.automatic=false;A:Print("Automatic awards paused. Choose the recipient and reason, then enable them again.") end
             A:SaveLootConfiguration(c) end)
-        r.recipient=button(rules,"",0,0,230,function() end)
-        dropdown(r.recipient,recipientChoices,function(value)
-            if not recipientAvailable(value) then A:Print("That recipient has left the raid. Choose another player.");return end
-            local c=A:LootConfiguration()
-            c.rules[index].target=value
-            A:SaveLootConfiguration(c)
-        end)
-        r.reason=button(rules,"Edit Reason",0,0,100,function() A:OpenLootReason(index) end)
+        r.routes={}
+        for _,reason in ipairs(A.lootRouteReasons) do
+            local key=reason
+            local label=text(rules,key..":",11,0,0,100)
+            local control=button(rules,"None",0,0,200,function() end)
+            dropdown(control,recipientChoices,function(value) A:SelectLootRouteRecipient(index,key,value) end)
+            local leftClick=control:GetScript("OnClick")
+            control:RegisterForClicks("LeftButtonUp","RightButtonUp")
+            control:SetScript("OnClick",function(b,mouse)
+                if mouse=="RightButton" then
+                    local c=A:LootConfiguration()
+                    if A:LootRoute(c.rules[index],key) then A:OpenLootReason(index,nil,key) end
+                elseif leftClick then leftClick(b,mouse) end
+            end)
+            r.routes[key]={label=label,control=control}
+        end
         r.help=text(rules,"",11,0,0,690);r.help:SetMaxLines(2);r.help:SetHeight(30)
     end
     local exceptions=group("exceptions")
-    u.lootExceptionHelp=text(exceptions,"Excluded items are left for manual distribution, regardless of quality. Disenchant auto-awards only weapons and armour.",12,0,0,690)
+    u.lootExceptionHelp=text(exceptions,"Excluded items are left for manual distribution. Demonic Runes are excluded. Quest/key items may be collected for manual use but are never tracked; explicit exceptions prevent pickup.",12,0,0,690)
     u.lootExceptionHelp:SetMaxLines(3);u.lootExceptionHelp:SetHeight(48)
     u.lootExceptionInput=edit(exceptions,0,-73,540,"Item name, link or ID (shift-click, paste, or drag onto Add Item)")
     local function addException()
@@ -218,8 +248,7 @@ function A:BuildLootConfigurationUI(u,window,text,button,edit,dropdown,position,
             u.lootReasonRecipient:SetText(recipientLabel(context.target))
             return
         end
-        r.target=context.target
-        r.reason=u.lootReasonChoice;r.note=u.lootReasonNote:GetText()
+        A:AssignLootRoute(r,u.lootReasonChoice,context.target,u.lootReasonNote:GetText())
         if context.draft then
             local clean=A:CleanLootConfiguration(c)
             if not clean then A:Print("Check the recipient, reason and note.");return end
@@ -233,33 +262,45 @@ function A:BuildLootConfigurationUI(u,window,text,button,edit,dropdown,position,
     button(u.lootReason,"Cancel",290,-265,250,function() u.lootReason:Hide();A.lootReasonContext=nil end)
     u.lootReason:HookScript("OnHide",function() A:CloseSettingsDropdown();u.lootReasonNote:ClearFocus();A.lootReasonContext=nil end)
 end
-function A:OpenLootReason(index,draft)
+function A:OpenLootReason(index,draft,reason)
     if not self:CanConfigureRaid() or not self.ui or not self.ui.lootQualityRows[index] then return end
     self:CloseSettingsDropdown()
     local c=draft and draft.settings.lootConfiguration or self:LootConfiguration()
     local r=c.rules[index];local u=self.ui
-    local target=r.target~="" and r.target or "@master"
+    local selected=reason and self:LootRoute(r,reason)
+    local target=selected and selected.target or r.target~="" and r.target or "@master"
     self.lootReasonContext={index=index,draft=draft,target=target,sid=self.state and self.state.id or false,revision=self.state and self.state.lootConfigRevision or NauseRaidToolsDB.raidSetupRevision or 0}
     u.lootReasonRecipient:SetText(recipientLabel(target))
-    u.lootReasonTitle:SetText(qualities[index]);u.lootReasonChoice=r.reason;u.lootReasonPreset:SetText(r.reason~="" and (reasonLabels[r.reason] or r.reason) or "Choose a Reason");u.lootReasonNote:SetText(r.note);u.lootReason:Show();self:FocusWindow(u.lootReason)
+    u.lootReasonTitle:SetText(qualities[index]);u.lootReasonChoice=reason or r.reason
+    u.lootReasonPreset:SetText(u.lootReasonChoice~="" and (reasonLabels[u.lootReasonChoice] or u.lootReasonChoice) or "Choose a Reason")
+    u.lootReasonPreset:SetEnabled(not reason)
+    u.lootReasonNote:SetText(selected and selected.note or r.note);u.lootReason:Show();self:FocusWindow(u.lootReason)
 end
 function A:LayoutLootConfiguration()
     local u=self.ui;if not u or not u.lootConfigGroups then return end
     local body=u.settingsHub:GetWidth()-260;local y=0
     local function at(o,x,top,w,h) o:ClearAllPoints();o:SetPoint("TOPLEFT",x,-top);o:SetSize(w,h) end
+    local ruleHeight=0
+    for _,r in ipairs(u.lootQualityRows) do ruleHeight=ruleHeight+(r.expanded and 112 or 60) end
     local tab=self:ActiveSettingsTab("Loot Configuration")
     local selected=tab and tab[2] or "collection"
     for _,key in ipairs({"collection","rules","exceptions"}) do
-        local height=key=="collection" and (u.lootRoutingStatus:IsShown() and 191 or 132) or key=="rules" and #u.lootQualityRows*76 or (138+(u.lootExceptionSize or 0)*34)
+        local height=key=="collection" and (u.lootRoutingStatus:IsShown() and 263 or 204) or key=="rules" and ruleHeight or (138+(u.lootExceptionSize or 0)*34)
         local group=u.lootConfigGroups[key]
         at(group,0,0,body,height);group:SetShown(selected==key)
         if selected==key then y=height end
     end
-    for i,r in ipairs(u.lootQualityRows) do
-        local top=(i-1)*76
+    local top=0
+    for _,r in ipairs(u.lootQualityRows) do
         at(r.title,0,top+5,140,20)
-        at(r.action,148,top,175,28);at(r.recipient,331,top,body-435,28);at(r.reason,body-96,top,96,28)
-        at(r.help,0,top+35,body,34)
+        at(r.action,148,top,175,28)
+        for n,reason in ipairs(self.lootRouteReasons) do
+            local route=r.routes[reason];local line=top+(n-1)*30
+            at(route.label,331,line+4,100,20)
+            at(route.control,433,line,math.max(130,body-433),27)
+        end
+        at(r.help,0,top+(r.expanded and 90 or 31),body,22)
+        top=top+(r.expanded and 112 or 60)
     end
     at(u.lootExceptionHelp,0,0,body,48)
     at(u.lootExceptionInput.hint,0,55,body-130,15)
@@ -284,6 +325,7 @@ function A:RenderLootConfigurationUI()
     self:SetSettingsToggle(collection,collectionEnabled(self,c))
     u.lootAutomatic:SetEnabled(editable)
     self:SetSettingsToggle(u.lootAutomatic,c.automatic)
+    u.lootBossPrompt:SetEnabled(editable);self:SetSettingsToggle(u.lootBossPrompt,c.bossPrompt)
     local pending,failed=0,0
     for _,intent in pairs(self.state and self.state.corpseRoutes or {}) do
         if intent.failed or (not intent.finished and self.Client:ServerTime()-intent.time>60) then failed=failed+1
@@ -296,9 +338,15 @@ function A:RenderLootConfigurationUI()
     u.lootRoutingStatus:SetShown(status~="")
     for i,row in ipairs(u.lootQualityRows) do
         local r=c.rules[i];row.action:SetText(actions[r.action]);row.action:SetEnabled(editable)
-        row.recipient:SetText(recipientLabel(r.action=="council" and "@master" or r.target))
-        row.recipient:SetEnabled(editable and r.action=="assign");row.reason:SetEnabled(editable and r.action=="assign")
-        row.help:SetText(r.action=="assign" and ((r.reason~="" and (reasonLabels[r.reason] or r.reason)..(r.reason=="Disenchant" and " (equipment only)" or "") or "Set a reason before enabling automation")..(r.note~="" and " • "..r.note or "")) or r.action=="ignore" and "Excluded from automatic collection; manual Add Loot remains available." or "With collection enabled, eligible single-copy loot goes to the Master Looter unawarded. Queue from Loot for responses.")
+        row.expanded=r.action=="assign"
+        for _,reason in ipairs(self.lootRouteReasons) do
+            local route=self:LootRoute(r,reason);local control=row.routes[reason]
+            control.label:SetShown(row.expanded);control.control:SetShown(row.expanded)
+            control.control:SetEnabled(editable and row.expanded)
+            control.control:SetText(self:LootRouteRecipientLabel(route and route.target))
+        end
+        row.help:SetText(r.action=="assign" and "Equipment → DE; materials → Guild Bank; Other is a fallback. Right-click a recipient to edit its note."
+            or r.action=="ignore" and "Leave items for manual distribution." or "Collect eligible loot for council; no automatic award.")
     end
     u.lootExceptionSize=#c.exceptions
     u.lootExceptionCount:SetText(#c.exceptions==0 and "No item exceptions added." or (#c.exceptions.." / 100 excluded items"))

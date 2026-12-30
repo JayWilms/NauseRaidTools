@@ -1,38 +1,101 @@
 local _, A = ...
 -- Solid textures avoid the translucent tooltip artwork multiplying panel
 -- opacity differently between clients. Every addon-owned surface shares this.
+local metalPath="Interface\\AddOns\\NauseRaidTools\\Assets\\"
+-- Native backdrop keeps its normal colour API; its background covers only the
+-- centre strip. Six tinted textures complete the rounded silhouette, and an
+-- independent single outline follows the same curve. No masks, hit rect changes
+-- or per-update layout work are needed. Reuse every texture on restyle.
+local white="Interface/Buttons/WHITE8X8"
+local function roundTexture(frame,group,file,layer,sublevel)
+    local t=frame:CreateTexture(nil,layer, nil, sublevel)
+    t:SetTexture(file)
+    group[#group+1]=t
+    frame.nrtRoundRegions[t]=true
+    return t
+end
+local function roundTint(group,r,g,b,a)
+    for _,t in ipairs(group) do t:SetVertexColor(r,g,b,a or 1) end
+end
+local function roundVisibility(frame,shown)
+    local style=frame.nrtRoundStyle
+    if not style then return end
+    for _,group in ipairs({style.fill,style.border}) do
+        for _,t in ipairs(group) do t:SetShown(shown) end
+    end
+end
+local function installRoundedPanel(frame,radius)
+    local style=frame.nrtRoundStyle
+    if not style then
+        style={fill={},border={}};frame.nrtRoundStyle=style;frame.nrtRoundRegions={}
+        for _,side in ipairs({"LEFT","RIGHT"}) do
+            local t=roundTexture(frame,style.fill,white,"BACKGROUND",-6)
+            t.side=side
+        end
+        for _,side in ipairs({"TOP","BOTTOM","LEFT","RIGHT"}) do
+            local t=roundTexture(frame,style.border,white,"BORDER",0)
+            t.side=side
+        end
+        for _,corner in ipairs({
+            {"TOPLEFT",0,1,0,1},{"TOPRIGHT",1,0,0,1},
+            {"BOTTOMLEFT",0,1,1,0},{"BOTTOMRIGHT",1,0,1,0}
+        }) do
+            local fill=roundTexture(frame,style.fill,metalPath.."RoundFill"..radius..".tga","BACKGROUND",-6)
+            local border=roundTexture(frame,style.border,metalPath.."RoundBorder"..radius..".tga","BORDER",0)
+            for _,t in ipairs({fill,border}) do
+                t.corner=corner[1];t:SetTexCoord(corner[2],corner[3],corner[4],corner[5])
+            end
+        end
+        hooksecurefunc(frame,"SetBackdropColor",function(_,r,g,b,a) roundTint(style.fill,r,g,b,a) end)
+        hooksecurefunc(frame,"SetBackdropBorderColor",function(_,r,g,b,a) roundTint(style.border,r,g,b,a) end)
+        hooksecurefunc(frame,"SetBackdrop",function(_,info) roundVisibility(frame,info~=nil) end)
+    end
+    if style.radius~=radius then
+        style.radius=radius
+        for _,group in ipairs({style.fill,style.border}) do
+            for _,t in ipairs(group) do
+                t:ClearAllPoints()
+                if t.corner then
+                    t:SetTexture(metalPath..(group==style.fill and "RoundFill" or "RoundBorder")..radius..".tga")
+                    t:SetSize(radius,radius);t:SetPoint(t.corner,frame,t.corner,0,0)
+                elseif t.side=="LEFT" or t.side=="RIGHT" then
+                    t:SetPoint("TOP"..t.side,frame,"TOP"..t.side,0,-radius)
+                    t:SetPoint("BOTTOM"..t.side,frame,"BOTTOM"..t.side,0,radius)
+                    t:SetWidth(group==style.fill and radius or 1)
+                else
+                    t:SetPoint(t.side.."LEFT",frame,t.side.."LEFT",radius,0)
+                    t:SetPoint(t.side.."RIGHT",frame,t.side.."RIGHT",-radius,0);t:SetHeight(1)
+                end
+            end
+        end
+    end
+    frame:SetBackdrop({bgFile=white,insets={left=radius,right=radius,top=0,bottom=0}})
+    roundVisibility(frame,true)
+end
+
 function A:StylePanel(frame, headerHeight)
-    frame:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Buttons/WHITE8X8",edgeSize=1,
-        insets={left=1,right=1,top=1,bottom=1}})
+    if headerHeight then frame.nrtMetalWindow=true end
+    local window=frame.nrtMetalWindow==true
+    local kind=frame.GetObjectType and frame:GetObjectType()
+    local isButton=kind=="Button"
+    local radius=window and 5 or 3
+    installRoundedPanel(frame,radius)
     frame:SetBackdropColor(0.055,0.06,0.07,1)
-    frame:SetBackdropBorderColor(0.26,0.28,0.31,1)
+    if window then frame:SetBackdropBorderColor(.35,.32,.27,1)
+    elseif isButton then frame:SetBackdropBorderColor(.46,.45,.44,1)
+    else frame:SetBackdropBorderColor(.26,.28,.31,1) end
     if headerHeight then
-        local band=frame:CreateTexture(nil,"BACKGROUND")
-        band:SetPoint("TOPLEFT",1,-1);band:SetPoint("TOPRIGHT",-1,-1);band:SetHeight(headerHeight)
-        band:SetColorTexture(0.10,0.11,0.13,1)
-        frame.headerBand=band
+        local band=frame.headerBand or frame:CreateTexture(nil,"BACKGROUND")
+        band:ClearAllPoints();band:SetPoint("TOPLEFT",radius,-1);band:SetPoint("TOPRIGHT",-radius,-1);band:SetHeight(headerHeight-2)
+        band:SetColorTexture(.10,.105,.125,1);frame.headerBand=band
     end
 end
 
--- Keep thin button edges inside the bounds at any effective UI scale.
+-- Use the same quiet, rounded single outline as other action buttons.
 function A:StyleButtonOutline(b)
-    if type(b.nrtOutline)~="table" then
-        b:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8"})
-        b:SetBackdropColor(.12,.13,.15,1)
-        b.nrtOutline={}
-        for _,edge in ipairs({"top","bottom","left","right"}) do
-            local line=b:CreateTexture(nil,"OVERLAY");line:SetColorTexture(.26,.28,.31,1)
-            b.nrtOutline[edge]=line
-        end
-    end
-    local scale=b:GetEffectiveScale()
-    if type(scale)~="number" or scale~=scale or scale<=0 or scale>100 then scale=1 end
-    local pixel=1/scale
-    local e=b.nrtOutline
-    e.top:ClearAllPoints();e.top:SetPoint("TOPLEFT",0,0);e.top:SetPoint("TOPRIGHT",0,0);e.top:SetHeight(pixel)
-    e.bottom:ClearAllPoints();e.bottom:SetPoint("BOTTOMLEFT",0,0);e.bottom:SetPoint("BOTTOMRIGHT",0,0);e.bottom:SetHeight(pixel)
-    e.left:ClearAllPoints();e.left:SetPoint("TOPLEFT",0,-pixel);e.left:SetPoint("BOTTOMLEFT",0,pixel);e.left:SetWidth(pixel)
-    e.right:ClearAllPoints();e.right:SetPoint("TOPRIGHT",0,-pixel);e.right:SetPoint("BOTTOMRIGHT",0,pixel);e.right:SetWidth(pixel)
+    self:StylePanel(b)
+    b:SetBackdropColor(.12,.13,.15,1)
+    b:SetBackdropBorderColor(.26,.28,.31,1)
 end
 
 -- Shared meanings for action emphasis, selection and unavailable controls.
@@ -369,7 +432,7 @@ function A:RefreshCrossButton(b)
     if type(b.nrtCrossParts)~="table" then return end
     local r,g,blue=.84,.86,.89
     if b:IsEnabled()==false then r,g,blue=.42,.44,.48
-    elseif b.nrtCrossHover then r,g,blue=1,1,1 end
+    elseif b.nrtCrossHover then r,g,blue=1,.44,.38 end
     for _,part in ipairs(b.nrtCrossParts) do part:SetColorTexture(r,g,blue,1) end
 end
 function A:StyleCrossButton(b)
@@ -382,6 +445,23 @@ function A:StyleCrossButton(b)
     b:SetScript("OnEnter",function() b.nrtCrossHover=true;A:RefreshCrossButton(b) end)
     b:SetScript("OnLeave",function() b.nrtCrossHover=false;A:RefreshCrossButton(b) end)
     self:RefreshCrossButton(b)
+end
+
+function A:DecorateMetalButton(b)
+    if b.nrtMetalShine then return end
+    local shine=b:CreateTexture(nil,"BACKGROUND")
+    shine:SetPoint("TOPLEFT",3,-3);shine:SetPoint("BOTTOMRIGHT",-3,3)
+    shine:SetTexture(metalPath.."MetalButtonShine.tga")
+    b.nrtMetalShine=shine
+    for _,texture in ipairs({b:GetHighlightTexture(),b:GetPushedTexture()}) do
+        texture:ClearAllPoints();texture:SetPoint("TOPLEFT",2,-2);texture:SetPoint("BOTTOMRIGHT",-2,2)
+    end
+    b:HookScript("OnDisable",function(control)
+        if not control.nrtToggle then control:SetAlpha(.43) end
+    end)
+    b:HookScript("OnEnable",function(control)
+        if not control.nrtToggle then control:SetAlpha(1) end
+    end)
 end
 
 local function button(parent, label, x, y, width, action)
@@ -398,9 +478,10 @@ local function button(parent, label, x, y, width, action)
     b:SetHighlightFontObject("GameFontHighlightSmall")
     b:SetDisabledFontObject("GameFontDisableSmall")
     b:SetHighlightTexture("Interface/Buttons/WHITE8X8","ADD")
-    b:GetHighlightTexture():SetVertexColor(0.35,0.39,0.45,0.18)
+    b:GetHighlightTexture():SetVertexColor(.75,.56,.27,.19)
     b:SetPushedTexture("Interface/Buttons/WHITE8X8")
     b:GetPushedTexture():SetVertexColor(0.02,0.025,0.03,0.6)
+    A:DecorateMetalButton(b)
     b:SetText(label)
     b:SetScript("OnClick", action)
     if A.TrackAddonText then A:TrackAddonText(labelText);A:TrackAddonButton(b) end
@@ -837,6 +918,7 @@ function A:BuildUI()
     self:BuildRaidChecksUI(u,window,text,button)
     self:BuildSettingsUI(u,window,text,button,edit)
     self:BuildTierGoalWindow(u,window,text,button)
+    self:BuildCouncilLootPrompt(u,window,text,button)
     self:BuildAssignmentsUI(u,window,text,button,edit)
     self:BuildBuffRemindersUI(u,window,text)
     self:BuildPersonalColorUI(u,window,text,button,edit)
@@ -865,10 +947,84 @@ function A:BuildUI()
     return true
 end
 
+function A:BuildCouncilLootPrompt(u,window,text,button)
+    local f=window("NauseRaidToolsCouncilLootPrompt","Nause Raid Tools | Collected Loot",520,390,true)
+    u.councilLootPrompt=f
+    u.councilLootPromptCount=text(f,"",12,18,-48,480)
+    local scroll=self:CreateScrollFrame(f);scroll:SetPoint("TOPLEFT",18,-77);scroll:SetSize(484,250)
+    local body=CreateFrame("Frame",nil,scroll);body:SetSize(462,1);scroll:SetScrollChild(body)
+    u.councilLootPromptBody=body;u.councilLootPromptScroll=scroll;u.councilLootPromptRows={}
+    u.createCouncilLootPromptRow=function(i)
+        local row=CreateFrame("Frame",nil,body)
+        row:SetPoint("TOPLEFT",0,-(i-1)*32);row:SetSize(458,30)
+        local icon=row:CreateTexture(nil,"ARTWORK");icon:SetPoint("LEFT",1,0);icon:SetSize(26,26)
+        icon:SetTexCoord(.07,.93,.07,.93)
+        local label=text(row,"",12,34,-5,416);label:SetMaxLines(1)
+        row:EnableMouse(true)
+        row:SetScript("OnEnter",function(control)
+            if control.link and pcall(A.SetHoveredItem,A,control,control.link,"ANCHOR_RIGHT") then GameTooltip:Show() end
+        end)
+        local function hide(control) if GameTooltip:GetOwner()==control then GameTooltip:Hide() end end
+        row:SetScript("OnLeave",hide);row:SetScript("OnHide",hide)
+        row.icon=icon;row.label=label;row:Hide();u.councilLootPromptRows[i]=row;return row
+    end
+    button(f,"Distribute Later",18,-344,232,function() A:CloseCouncilLootPrompt() end)
+    u.councilLootPromptNow=button(f,"Distribute Now",270,-344,232,function()
+        local context=A.councilLootPromptContext
+        if not context or A.Client:Combat() then A:Print("Distribute loot after combat.");return end
+        if not A:ReleaseContextValid(context) then
+            A:Print("Loot or raid authority changed. Review remaining items in Loot.");A:CloseCouncilLootPrompt();return
+        end
+        if A:CommitRelease(context)~=false then A:CloseCouncilLootPrompt() end
+    end)
+    self:StyleActionButton(u.councilLootPromptNow,"primary")
+    f:HookScript("OnHide",function() A.councilLootPromptContext=nil end)
+end
+function A:CloseCouncilLootPrompt()
+    self.councilLootPromptContext=nil
+    if self.ui and self.ui.councilLootPrompt then self.ui.councilLootPrompt:Hide() end
+end
+function A:ShowCouncilLootPrompt(context)
+    if not context or not self:IsMaster() or not self.state or self.state.id~=context.sid then return end
+    if self:BuildUI()==false then return end
+    local u=self.ui;local f=u.councilLootPrompt
+    if not f then return end
+    self.councilLootPromptContext=context
+    for i=1,math.min(40,math.max(#context.queue,#u.councilLootPromptRows)) do
+        local row=u.councilLootPromptRows[i] or u.createCouncilLootPromptRow(i)
+        local item=context.queue[i] and self:TrackedByID(context.queue[i].tracked)
+        row.link=item and item.link
+        if item then row.icon:SetTexture(self:ItemIcon(item));row.label:SetText(item.link) end
+        row:SetShown(item~=nil)
+    end
+    u.councilLootPromptBody:SetHeight(math.max(1,#context.queue*32));u.councilLootPromptScroll:SetVerticalScroll(0)
+    u.councilLootPromptCount:SetText(#context.queue.." newly collected item(s) awaiting distribution")
+    u.councilLootPromptNow:SetEnabled(self:ReleaseContextValid(context)~=nil)
+    f:Show();self:FocusWindow(f)
+    self:RefreshScrollChrome(u.councilLootPromptScroll)
+end
+
 function A:RenderLauncher()
     if not self.ui or not self.ui.launcherButtons then return end
-    self.ui.launcherButtons.Voting:SetEnabled(self:CanViewCouncil())
-    self.ui.launcherButtons.Loot:SetEnabled(self:CanViewLoot()==true)
+    local buttons=self.ui.launcherButtons
+    local allowed={Voting=self:CanViewCouncil(),Loot=self:CanViewLoot()==true}
+    for _,name in ipairs({"Voting","Loot"}) do
+        local menuName=name;local b=buttons[name];local active=allowed[name]==true
+        b:SetEnabled(active)
+        if not b.nrtAccessHint then
+            local hint=CreateFrame("Frame",nil,b:GetParent())
+            hint:SetAllPoints(b);hint:SetFrameLevel(b:GetFrameLevel()+3);hint:EnableMouse(true)
+            hint:SetScript("OnEnter",function(f)
+                GameTooltip:SetOwner(f,"ANCHOR_RIGHT")
+                GameTooltip:SetText(menuName=="Voting" and "Council members and the Master Looter only." or "Raid leader, Master Looter or pending loot holder only.")
+                GameTooltip:Show()
+            end)
+            local function hide(f) if GameTooltip:GetOwner()==f then GameTooltip:Hide() end end
+            hint:SetScript("OnLeave",hide);hint:SetScript("OnHide",hide)
+            b.nrtAccessHint=hint
+        end
+        b.nrtAccessHint:SetShown(not active)
+    end
 end
 
 function A:ShowLauncher()
@@ -936,6 +1092,7 @@ function A:Render()
     if self.confirmationContext and not self:ConfirmationContextValid(self.confirmationContext) then self:CloseConfirmation() end
     self:RenderLauncher()
     if self.endSessionContext and (not s or s.id~=self.endSessionContext or not self:IsLeader()) then self:CloseEndSession() end
+    if self.councilLootPromptContext and (not s or s.id~=self.councilLootPromptContext.sid or not self:IsMaster() or s.masterBlocked) then self:CloseCouncilLootPrompt() end
     self.noteDrafts=self.noteDrafts or {}
     self:PruneActiveCaches()
     local previousSession = self.renderSession
