@@ -11,7 +11,7 @@ function A:VotingResponseLabel(item,response)
 end
 function A:OpenCandidateResponseMenu(row)
     local state = self.state
-    local item = state and self:ItemByID(self.selectedItem or 1)
+    local item = state and self:ItemByID(self.selectedItem)
     local target = row.candidate
     if not self:IsMaster() or not self:CanChangeCandidateResponse(item,target) then return end
     local previous, choices = item.responses[target], {}
@@ -25,7 +25,7 @@ function A:OpenCandidateResponseMenu(row)
     local revision = previous and previous.revision or 0
     GameTooltip:Hide()
     self:OpenSettingsDropdown(row,choices,function(choice)
-        local current = self.state and self:ItemByID(self.selectedItem or 1)
+        local current = self.state and self:ItemByID(self.selectedItem)
         if not current or self.state.id ~= sid or current.id ~= id or row.candidate ~= target
             or not self:IsMaster() then return end
         self:Act("overrideResponse",{item=id,target=target,choice=choice,responseRound=round,expectedRevision=revision})
@@ -47,7 +47,7 @@ function A:CouncilAwardAction(item,target)
 end
 
 function A:UseCouncilAwardAction(target)
-    local item=self.state and self:ItemByID(self.selectedItem or 1)
+    local item=self.state and self:ItemByID(self.selectedItem)
     local _,enabled,tracked=self:CouncilAwardAction(item,target)
     if not enabled then return false end
     if tracked then return self:StartTrade(tracked) end
@@ -63,7 +63,7 @@ function A:MoveVotingRail(direction)
 end
 
 function A:CycleCouncilItem(direction)
-    local items=self.state and self.state.items or {}
+    local items=self:CouncilDisplayItems()
     if #items==0 then return end
     local index=1
     for i,item in ipairs(items) do if item.id==self.selectedItem then index=i;break end end
@@ -128,7 +128,7 @@ function A:ApplyVotingAdvance()
     if not complete then return end
     self.pendingVotingAdvance=nil
     local afterCurrent = false
-    for i, candidate in ipairs(self.state.items) do
+    for i, candidate in ipairs(self:CouncilDisplayItems()) do
         if afterCurrent and (p.kind ~= "vote" or hasVoteCandidate(self, candidate)) then
             self.selectedItem = candidate.id
             self.itemPage = math.floor((i - 1) / (self.votingItemRows or 9))
@@ -152,7 +152,7 @@ function A:VotingRecoveryAction(item)
 end
 
 function A:RecoverSelectedBallot()
-    local item=self.state and self:ItemByID(self.selectedItem or 1)
+    local item=self.state and self:ItemByID(self.selectedItem)
     local action=self:VotingRecoveryAction(item)
     if action=="openVoting" then return self:Act(action,{item=item.id}) end
     if action=="resetVoting" then
@@ -201,7 +201,7 @@ function A:BuildCouncilUI(u, window, text, button)
     u.votingItemHover=CreateFrame("Button",nil,u.votingCard)
     u.votingItemHover:SetAllPoints(u.itemIcon)
     u.votingItemHover:SetScript("OnEnter",function(button)
-        local item=A.state and A:ItemByID(A.selectedItem or 1)
+        local item=A.state and A:ItemByID(A.selectedItem)
         if not item then return end
         A:SetHoveredItem(button,item.link)
         A:AddItemFacts(GameTooltip,item)
@@ -306,7 +306,7 @@ function A:BuildCouncilUI(u, window, text, button)
             A:UseCouncilAwardAction(row.candidate)
         end);row.award:SetHeight(20);row.cells[10]:Hide()
         row.award:SetScript("OnEnter",function(b)
-            local item=A.state and A:ItemByID(A.selectedItem or 1)
+            local item=A.state and A:ItemByID(A.selectedItem)
             if not item or not row.candidate then return end
             GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
             GameTooltip:ClearLines()
@@ -342,7 +342,7 @@ function A:BuildCouncilUI(u, window, text, button)
     u.vote:Hide(); u.votingDesk:Hide()
     f:SetScript("OnEnter",nil);f:SetScript("OnLeave",nil)
     u.selectedLootPane=self:BuildSelectedLootTooltip(f,text,"NauseRaidToolsSelectedLootTooltip",function()
-        return A.state and A:ItemByID(A.selectedItem or 1)
+        return A.state and A:ItemByID(A.selectedItem)
     end)
     self:BuildVotingHistory(u,f,text,button)
 end
@@ -366,6 +366,8 @@ end
 function A:LayoutVotingColumns(surface,compactMode)
     local u=self.ui
     local width=surface-80
+    local countRows=#u.candidates
+    if u.votingLayoutWidth==width and u.votingLayoutMode==compactMode and u.votingLayoutRows==countRows then return end
     local mix=math.max(0,math.min(1,(width-440)/260))
     local base=compactMode and {74,0,0,68,70,86,42,48,32,56}
         or {80,43,35,80,70,86,42,48,34,56}
@@ -405,6 +407,7 @@ function A:LayoutVotingColumns(surface,compactMode)
     end
     u.compactVoting=mix<0.5
     u.votingCompactLayout=compactMode
+    u.votingLayoutWidth,u.votingLayoutMode,u.votingLayoutRows=width,compactMode,countRows
 end
 
 function A:RenderCouncilVotePending(item)
@@ -439,6 +442,7 @@ function A:RenderCouncilTable(item, candidates, draft)
     self:StyleLootCard(u.votingCard,item~=nil)
     local tier = item and self:TierAwardItem(item.link)
     local tierHistory = tier and #candidates>0 and self:TierAwardHistory() or {}
+    local own=item and self:VisibleVoting(item).ownBallot
     for i, row in ipairs(u.candidates) do
         local c = i<=(self.votingCandidateRows or 14) and candidates[(self.candidatePage or 0)*(self.votingCandidateRows or 14)+i]
         if c then
@@ -460,45 +464,60 @@ function A:RenderCouncilTable(item, candidates, draft)
             end
             local progress=tier and self:TierProgress(tier,class,self:TierAwardsForCandidate(c.name,tier.tier,tierHistory[c.name]),item.status=="awarded",self:TierEquipped(c.name,tier.tier),self:ReportedTierGoal(c.name,tier.tier))
             row.tierProgress=progress
-            row.tierHover:SetShown(progress~=nil and progress~=false)
-            for j, gear in ipairs(row.gear) do
-                gear.link = comparison[j] and comparison[j].link
-                gear.icon:SetTexture(gear.link and self:ItemIcon({link=gear.link}) or "Interface/Icons/INV_Misc_QuestionMark")
-                gear:SetShown(comparison[j] ~= nil)
-            end
-            local response = c.response.choice==0 and self:PopupResponseStatus(item,c.name,self:ResponseClock())
+            local response=c.response.choice==0 and self:PopupResponseStatus(item,c.name,self:ResponseClock())
                 or self:VotingResponseLabel(item,c.response)
             local tierLabel=tier and not class and "Unknown" or self:TierProgressLabel(progress)
             local values={self:DisplayName(c.name),rank,role,response,"",tierLabel,c.votes>=0 and tostring(c.votes) or "—","",c.response.note~="" and "Note" or "—",""}
-            for j, cell in ipairs(row.cells) do cell:SetText(values[j]); cell:SetTextColor(0.85,0.85,0.85) end
             local _,_,classColor=self:LootHolderInfo(c.name)
-            if classColor then row.cells[1]:SetTextColor(classColor.r,classColor.g,classColor.b) end
-            local colors={{0.3,1,0.45},{0.3,1,0.45},{0.75,1,0.3},{1,0.65,0.2},{0.45,0.7,1},{0.55,0.55,0.55},{0.9,0.25,0.2}}
-            row.cells[4]:SetTextColor(self:ResponseRGB(c.response.choice,item))
-            if progress and progress.complete then row.cells[6]:SetTextColor(.35,1,.5)
-            elseif progress and progress.mask~=nil and progress.target>0 and (progress.wanted or progress.awardOnly>0 or progress.progress>0) then row.cells[6]:SetTextColor(.94,.77,.46) end
-            local awarded = item.status=="awarded"
-            local winner = awarded and item.winner==c.name
-            row.isWinner = winner
-            if winner then row.shade:SetColorTexture(0.15,0.8,0.3,0.35)
-            elseif self.selectedCandidate==c.name then row.shade:SetColorTexture(0.8,0.65,0.15,0.25)
-            else row.shade:SetColorTexture(1,1,1,i%2==0 and 0.045 or 0.015) end
-            local own=self:VisibleVoting(item).ownBallot
-            row.noteButton.note,row.noteButton.player,row.noteButton.changedBy=c.response.note,c.name,c.response.changedBy
-            local n=row.noteButton
-            n.hasNote=c.response.note~="" and c.response.choice~=0
-            n:SetShown(true)
-            local r,g,b=n.hasNote and 0.95 or 0.38,n.hasNote and 0.77 or 0.40,n.hasNote and 0.28 or 0.44
-            n.paper:SetColorTexture(r,g,b,1)
-            for _,edge in ipairs(n.edges) do edge:SetColorTexture(r,g,b,1) end
-            for _,line in ipairs(n.lines) do line:SetColorTexture(r,g,b,1) end
-            local voted=own and own.choices and own.choices[c.name]
-            row.pick:SetEnabled(self:IsCouncil() and voteAvailable(self, item) and voteCandidate(self, item, c.name))
-            row.pick:SetText(voted and "Voted" or "Vote")
-            row.pick:GetFontString():SetTextColor(voted and 0.3 or 1, voted and 1 or 0.82, voted and 0.45 or 0)
+            local rr,rg,rb=self:ResponseRGB(c.response.choice,item)
+            local winner=item.status=="awarded" and item.winner==c.name
+            row.isWinner=winner
+            local selected=self.selectedCandidate==c.name
+            local voted=own and own.choices and own.choices[c.name] or false
+            local canVote=self:IsCouncil() and voteAvailable(self,item) and voteCandidate(self,item,c.name) or false
             local awardLabel,awardEnabled=self:CouncilAwardAction(item,c.name)
-            row.award:SetEnabled(awardEnabled)
-            row.award:SetText(awardLabel)
+            local pending=self:PendingCouncilVote(item)
+            local gearData={}
+            for j in ipairs(row.gear) do gearData[j]={present=comparison[j]~=nil,link=comparison[j] and comparison[j].link} end
+            local display={sid=self.state.id,item=item.id,name=c.name,values=values,gear=gearData,progress=progress,
+                color=classColor and {classColor.r,classColor.g,classColor.b},responseColor={rr,rg,rb},
+                winner=winner,selected=selected,voted=voted,canVote=canVote,awardEnabled=awardEnabled,awardLabel=awardLabel,
+                note=c.response.note,changedBy=c.response.changedBy,choice=c.response.choice,
+                pending=pending and pending.target,layout=u.votingLayoutWidth,compact=u.votingCompactLayout,
+                itemData=self.itemPaintGeneration}
+            local paint=self:SharedSnapshot(display,row.councilPaint)
+            if paint~=row.councilPaint then
+                row.councilPaint=paint
+                row.tierHover:SetShown(progress~=nil and progress~=false)
+                for j, gear in ipairs(row.gear) do
+                    gear.link=gearData[j].link
+                    gear.icon:SetTexture(gear.link and self:ItemIcon({link=gear.link}) or "Interface/Icons/INV_Misc_QuestionMark")
+                    gear:SetShown(gearData[j].present)
+                end
+                for j,cell in ipairs(row.cells) do cell:SetText(values[j]);cell:SetTextColor(.85,.85,.85) end
+                if classColor then row.cells[1]:SetTextColor(classColor.r,classColor.g,classColor.b) end
+                row.cells[4]:SetTextColor(rr,rg,rb)
+                if progress and progress.complete then row.cells[6]:SetTextColor(.35,1,.5)
+                elseif progress and progress.mask~=nil and progress.target>0 and (progress.wanted or progress.awardOnly>0 or progress.progress>0) then row.cells[6]:SetTextColor(.94,.77,.46) end
+                if winner then row.shade:SetColorTexture(.15,.8,.3,.35)
+                elseif selected then row.shade:SetColorTexture(.8,.65,.15,.25)
+                else row.shade:SetColorTexture(1,1,1,i%2==0 and .045 or .015) end
+                row.noteButton.note,row.noteButton.player,row.noteButton.changedBy=c.response.note,c.name,c.response.changedBy
+                local n=row.noteButton
+                n.hasNote=c.response.note~="" and c.response.choice~=0
+                n:SetShown(true)
+                local r,g,b=n.hasNote and .95 or .38,n.hasNote and .77 or .40,n.hasNote and .28 or .44
+                n.paper:SetColorTexture(r,g,b,1)
+                for _,edge in ipairs(n.edges) do edge:SetColorTexture(r,g,b,1) end
+                for _,line in ipairs(n.lines) do line:SetColorTexture(r,g,b,1) end
+                row.pick:SetEnabled(canVote)
+                row.pick:SetText(voted and "Voted" or "Vote")
+                row.pick:GetFontString():SetTextColor(voted and .3 or 1,voted and 1 or .82,voted and .45 or 0)
+                row.award:SetEnabled(awardEnabled);row.award:SetText(awardLabel)
+            else
+                self.networkMetrics=self.networkMetrics or {}
+                self.networkMetrics.candidatePaintSkips=(self.networkMetrics.candidatePaintSkips or 0)+1
+            end
         end
     end
     -- These summaries are available from the history button; keep the table uncluttered.
@@ -509,7 +528,7 @@ end
 function A:RenderCouncilTimer()
     if not self.ui or not self.ui.councilResponseBar then return end
     local u=self.ui
-    local item=self.state and self:ItemByID(self.selectedItem or 1)
+    local item=self.state and self:ItemByID(self.selectedItem)
     local round=self:ResponsePopupRound(item)
     local timed=item and item.status=="open" and (round or item.responseDeadline) and (item.responseDuration or 0)>0
     local remaining=0

@@ -591,7 +591,10 @@ function A:BuildUI()
     u.itemInput = edit(f, 25, -140, 650, "Shift-click an item here to add it to the session")
     u.itemInput:HookScript("OnTextChanged",function()
         local chosen=A.manualBagSelection
-        if chosen and A:EquipmentLink(u.itemInput:GetText())~=chosen.link then A.manualBagSelection=nil end
+        if chosen then
+            local link=A:EquipmentLink(u.itemInput:GetText())
+            if not link or type(chosen.link)~="string" or link:match("|H(item:[^|]+)|h")~=chosen.link:match("|H(item:[^|]+)|h") then A.manualBagSelection=nil end
+        end
     end)
     u.add = button(f, "Add Loot", 700, -140, 100, function()
         if not A:IsMaster() then return end
@@ -601,7 +604,7 @@ function A:BuildUI()
         if selection and selection.sid==A.state.id and selection.unavailable then
             A:Print("That bag slot could not be verified. Split stacks into single items, then Shift-click the exact unlocked copy again.");return
         end
-        local guid=selection and selection.sid==A.state.id and selection.link==link and selection.guid or nil
+        local guid=selection and selection.sid==A.state.id and type(selection.link)=="string" and selection.link:match("|H(item:[^|]+)|h")==link:match("|H(item:[^|]+)|h") and selection.guid or nil
         local sample,why=A:FindManualBagItem(link,guid)
         if not sample then A:Print(why);return end
         local existing=A:TrackedByGUID(sample.guid)
@@ -638,7 +641,7 @@ function A:BuildUI()
     u.itemDetails = text(f, "", 11, 260, -233, 630)
     u.itemDetails:SetMaxLines(1)
     f:SetScript("OnEnter", function(self)
-        local item = A.state and A:ItemByID(A.selectedItem or 1)
+        local item = A.state and A:ItemByID(A.selectedItem)
         if item then
             A:SetHoveredItem(self, item.link)
             A:AddItemFacts(GameTooltip, item)
@@ -775,6 +778,7 @@ function A:BuildUI()
     end)
     local responseElapsed=0
     p:SetScript("OnUpdate",function(frame,dt)
+        if frame.nrtCollapsed then return end
         responseElapsed=responseElapsed+dt
         if responseElapsed<0.15 then return end
         responseElapsed=0
@@ -936,7 +940,9 @@ function A:BuildUI()
     self:ParentVotingContent()
     self:RestoreWindowLayouts()
     for _,frame in ipairs({u.main,u.voting}) do
-        frame:HookScript("OnShow",function(f) if not A:CanViewCouncil() then f:Hide() end end)
+        frame:HookScript("OnShow",function(f)
+            if not A:CanViewCouncil() then f:Hide() else A.backgroundRenderPending=true end
+        end)
     end
     u.checkWindow:HookScript("OnShow",function(f) if not A:IsLootController() then f:Hide() end end)
     u.lootPanels.timer.manage:HookScript("OnShow",function(f) if not A:IsMaster() then f:Hide() end end)
@@ -947,19 +953,45 @@ function A:BuildUI()
     return true
 end
 
+local collectedLootQualityColors={
+    [0]={.62,.62,.62}, [1]={1,1,1}, [2]={30/255,1,0},
+    [3]={0,112/255,221/255}, [4]={163/255,53/255,238/255}, [5]={1,128/255,0},
+    [6]={.9,.8,.5}, [7]={0,.8,1}, [8]={0,.8,1},
+}
+function A:CollectedLootLabel(item)
+    local link=type(item.link)=="string" and item.link or ""
+    local name=(link:match("|h(.-)|h") or link):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|cn[%w_]+:",""):gsub("|r","")
+    if name=="" then name="Unknown item" end
+    local quality=item.quality or (self.TrackedForItem and (self:TrackedForItem(item) or {}).quality)
+    if self.LootQuality then quality=self:LootQuality(link,quality) end
+    if not collectedLootQualityColors[quality] then
+        quality=tonumber(link:match("^|cnIQ(%d+):"))
+        if not collectedLootQualityColors[quality] and self.ItemDetails then quality=self:ItemDetails(item).quality end
+    end
+    local native=ITEM_QUALITY_COLORS and quality and ITEM_QUALITY_COLORS[quality]
+    if native and type(native.r)=="number" and type(native.g)=="number" and type(native.b)=="number" then
+        return name,native.r,native.g,native.b
+    end
+    local color=collectedLootQualityColors[quality]
+    if color then return name,color[1],color[2],color[3] end
+    local hex=link:match("^|c%x%x(%x%x%x%x%x%x)")
+    if hex then return name,tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255 end
+    return name,1,1,1
+end
+
 function A:BuildCouncilLootPrompt(u,window,text,button)
-    local f=window("NauseRaidToolsCouncilLootPrompt","Nause Raid Tools | Collected Loot",520,390,true)
+    local f=window("NauseRaidToolsCouncilLootPrompt","Nause Raid Tools | Collected Loot",444,148,true)
     u.councilLootPrompt=f
-    u.councilLootPromptCount=text(f,"",12,18,-48,480)
-    local scroll=self:CreateScrollFrame(f);scroll:SetPoint("TOPLEFT",18,-77);scroll:SetSize(484,250)
-    local body=CreateFrame("Frame",nil,scroll);body:SetSize(462,1);scroll:SetScrollChild(body)
+    u.councilLootPromptCount=text(f,"",12,16,-46,412)
+    local scroll=self:CreateScrollFrame(f);scroll:SetPoint("TOPLEFT",16,-68);scroll:SetSize(390,30)
+    local body=CreateFrame("Frame",nil,scroll);body:SetSize(390,1);scroll:SetScrollChild(body)
     u.councilLootPromptBody=body;u.councilLootPromptScroll=scroll;u.councilLootPromptRows={}
     u.createCouncilLootPromptRow=function(i)
         local row=CreateFrame("Frame",nil,body)
-        row:SetPoint("TOPLEFT",0,-(i-1)*32);row:SetSize(458,30)
+        row:SetPoint("TOPLEFT",0,-(i-1)*30);row:SetSize(390,28)
         local icon=row:CreateTexture(nil,"ARTWORK");icon:SetPoint("LEFT",1,0);icon:SetSize(26,26)
         icon:SetTexCoord(.07,.93,.07,.93)
-        local label=text(row,"",12,34,-5,416);label:SetMaxLines(1)
+        local label=text(row,"",12,34,-5,350);label:SetMaxLines(1)
         row:EnableMouse(true)
         row:SetScript("OnEnter",function(control)
             if control.link and pcall(A.SetHoveredItem,A,control,control.link,"ANCHOR_RIGHT") then GameTooltip:Show() end
@@ -968,8 +1000,9 @@ function A:BuildCouncilLootPrompt(u,window,text,button)
         row:SetScript("OnLeave",hide);row:SetScript("OnHide",hide)
         row.icon=icon;row.label=label;row:Hide();u.councilLootPromptRows[i]=row;return row
     end
-    button(f,"Distribute Later",18,-344,232,function() A:CloseCouncilLootPrompt() end)
-    u.councilLootPromptNow=button(f,"Distribute Now",270,-344,232,function()
+    local later=button(f,"Distribute Later",16,-106,200,function() A:CloseCouncilLootPrompt() end)
+    later:ClearAllPoints();later:SetPoint("BOTTOMLEFT",16,14)
+    u.councilLootPromptNow=button(f,"Distribute Now",228,-106,200,function()
         local context=A.councilLootPromptContext
         if not context or A.Client:Combat() then A:Print("Distribute loot after combat.");return end
         if not A:ReleaseContextValid(context) then
@@ -977,6 +1010,7 @@ function A:BuildCouncilLootPrompt(u,window,text,button)
         end
         if A:CommitRelease(context)~=false then A:CloseCouncilLootPrompt() end
     end)
+    u.councilLootPromptNow:ClearAllPoints();u.councilLootPromptNow:SetPoint("BOTTOMRIGHT",-16,14)
     self:StyleActionButton(u.councilLootPromptNow,"primary")
     f:HookScript("OnHide",function() A.councilLootPromptContext=nil end)
 end
@@ -994,11 +1028,20 @@ function A:ShowCouncilLootPrompt(context)
         local row=u.councilLootPromptRows[i] or u.createCouncilLootPromptRow(i)
         local item=context.queue[i] and self:TrackedByID(context.queue[i].tracked)
         row.link=item and item.link
-        if item then row.icon:SetTexture(self:ItemIcon(item));row.label:SetText(item.link) end
+        if item then
+            row.icon:SetTexture(self:ItemIcon(item))
+            local name,r,g,b=self:CollectedLootLabel(item)
+            row.label:SetText(name);row.label:SetTextColor(r,g,b)
+        end
         row:SetShown(item~=nil)
     end
-    u.councilLootPromptBody:SetHeight(math.max(1,#context.queue*32));u.councilLootPromptScroll:SetVerticalScroll(0)
-    u.councilLootPromptCount:SetText(#context.queue.." newly collected item(s) awaiting distribution")
+    local count=#context.queue
+    local viewport=math.max(1,math.min(8,count))*30
+    f:SetHeight(118+viewport)
+    u.councilLootPromptScroll:SetHeight(viewport)
+    u.councilLootPromptBody:SetHeight(math.max(1,math.min(40,count)*30))
+    u.councilLootPromptScroll:SetVerticalScroll(0)
+    u.councilLootPromptCount:SetText(count..(count==1 and " item awaiting distribution" or " items awaiting distribution"))
     u.councilLootPromptNow:SetEnabled(self:ReleaseContextValid(context)~=nil)
     f:Show();self:FocusWindow(f)
     self:RefreshScrollChrome(u.councilLootPromptScroll)
@@ -1049,9 +1092,9 @@ end
 
 function A:ShowVoting()
     if self:BuildUI()==false then return false end
-    self:Render()
     if not self:CanViewCouncil() then return false end
     self.ui.popup:Hide();self.ui.main:Show()
+    self:Render()
     return true
 end
 
@@ -1088,7 +1131,7 @@ function A:Render()
     if not self.ui and not self.state then return end
     if self:BuildUI()==false then return false end
     local u, s = self.ui, self.state
-    self:LayoutReadableWindow(u.main)
+    if self:WindowBodyVisible(u.main) then self:EnsureVotingLayout() end
     if self.confirmationContext and not self:ConfirmationContextValid(self.confirmationContext) then self:CloseConfirmation() end
     self:RenderLauncher()
     if self.endSessionContext and (not s or s.id~=self.endSessionContext or not self:IsLeader()) then self:CloseEndSession() end
@@ -1129,6 +1172,7 @@ function A:Render()
     u.saveProfile:SetEnabled(self:CanConfigureRaid() and not self.demo)
     u.loadProfile:SetEnabled(self:CanConfigureRaid() and not self.demo)
     u.deleteProfile:SetEnabled(self:CanConfigureRaid() and not self.demo)
+    if self:WindowBodyVisible(u.config) or self:WindowBodyVisible(u.settingsHub) then
     local profiles = {}
     for name in pairs(NauseRaidToolsDB.profiles) do profiles[#profiles + 1] = name end
     table.sort(profiles)
@@ -1137,10 +1181,14 @@ function A:Render()
     for name in pairs(self:RaidSettings().council) do names[#names + 1] = name end
     table.sort(names)
     u.councilList:SetText("Council: " .. (#names > 0 and table.concat(self:DisplayNames(names), ", ") or "None assigned") .. "\n\nThe leader and master looter vote only if added to the council.")
-    if s and not self:ItemByID(self.selectedItem) then self.selectedItem=s.items[1] and s.items[1].id end
-    if s then self.itemPage=math.min(self.itemPage or 0,math.max(0,math.ceil(#s.items/(self.votingItemRows or 9))-1)) end
+    end
+    local votingVisible=reviewRole and (self:WindowBodyVisible(u.main) or self:WindowBodyVisible(u.voting))
+    if votingVisible then
+    local displayItems=self:CouncilDisplayItems()
+    if not self:CouncilItemVisible(s and self:ItemByID(self.selectedItem)) then self.selectedItem=displayItems[1] and displayItems[1].id;self.selectedCandidate=nil end
+    if s then self.itemPage=math.min(self.itemPage or 0,math.max(0,math.ceil(#displayItems/(self.votingItemRows or 9))-1)) end
     for i, b in ipairs(u.itemButtons) do
-        local item = s and s.items[i]
+        local item = displayItems[i]
         b.itemID=item and item.id
         b:SetShown(item ~= nil)
         if b.voteMark then
@@ -1165,12 +1213,13 @@ function A:Render()
     u.itemPages:Hide();u.itemPrev:Hide();u.itemNext:Hide()
     local reveal
     if self.votingRailSelected~=self.selectedItem then
-        for i,entry in ipairs(s and s.items or {}) do if entry.id==self.selectedItem then reveal=i;break end end
+        for i,entry in ipairs(displayItems) do if entry.id==self.selectedItem then reveal=i;break end end
     end
     self.votingRailSelected=self.selectedItem
-    self:SizeLootScroll(u.votingItemRail,u.votingItemChild,s and #s.items or 0,43,reveal)
-    local item = s and self:ItemByID(self.selectedItem or 1)
-    u.itemTitle:SetText(item and item.link or (not s and "No active session" or (#s.items==0 and "No loot queued" or "Select an item")))
+    self:SizeLootScroll(u.votingItemRail,u.votingItemChild,#displayItems,43,reveal)
+    local item = self.selectedItem and s and self:ItemByID(self.selectedItem)
+    if item then local name,r,g,b=self:CollectedLootLabel(item);u.itemTitle:SetText(name);u.itemTitle:SetTextColor(r,g,b)
+    else u.itemTitle:SetText(not s and "No active session" or "No loot queued");u.itemTitle:SetTextColor(1,1,1) end
     u.itemIcon:SetTexture(self:ItemIcon(item)); u.itemIcon:SetShown(item ~= nil)
     u.votingItemHover:SetShown(u.votingCompactLayout==true and item~=nil)
     u.itemStatus:SetText(item and ("Status: " .. item.status .. (item.winner and "  |  Winner: " .. self:FullDisplayName(item.winner) or "")) or "")
@@ -1221,8 +1270,10 @@ function A:Render()
     for i, b in ipairs(u.candidates) do
         local c = (i<=(self.votingCandidateRows or 14) and candidates[(self.candidatePage or 0) * (self.votingCandidateRows or 14) + i]) or nil
         b:SetShown(c ~= nil)
-        b.candidate = c and c.name
-        if c then
+        local candidate=c and c.name
+        local changed=b.candidate~=candidate
+        b.candidate=candidate
+        if c and changed then
             -- The table owns all visible row text. SetText can reset a native
             -- button's font styling, exposing the old combined label over cells.
             b:SetText("")
@@ -1232,19 +1283,24 @@ function A:Render()
     end
     u.selection:SetText(self.selectedCandidate and ("Selected: " .. self.selectedCandidate) or (#candidates>0 and "Select a candidate to vote or award" or ""))
     self:RenderCandidateHistory()
-    if u.history:IsShown() == true then self:ShowHistory(self.historyFilter,self.historyGuildBank) end
     local mutable = item and item.status ~= "awarded"
     u.open:SetEnabled(self:IsMaster() and mutable)
     u.open:SetText(item and item.voting~="idle" and "Reroll Item" or "Open Responses")
-    if self.rerollContext and not self:ReleaseContextValid(self.rerollContext) then self:CloseReroll() end
     u.vote:SetEnabled(self:IsCouncil() and mutable and item.voting == "open" and self.selectedCandidate ~= nil)
     u.votingDesk:SetEnabled(item ~= nil and (self:IsMaster() or self:IsCouncil()))
     u.compareGear:SetEnabled((item and item.responses[self.selectedCandidate or ""] and self:CanViewCouncil()) and true or false)
     u.correctAward:SetShown(self:IsMaster())
     u.correctAward:SetEnabled(self:IsMaster() and item and item.status=="awarded" and #self:CorrectionCandidates(item)>0 and #(item.corrections or {})<10)
     self:RenderVotingStatus()
-    self:RenderCorrection()
     self:RenderCouncilTable(item, candidates, draft)
+    else
+        self.networkMetrics=self.networkMetrics or {}
+        self.networkMetrics.hiddenCouncilSkips=(self.networkMetrics.hiddenCouncilSkips or 0)+1
+        if self:WindowBodyVisible(u.rules) or self:WindowBodyVisible(u.config) or self:WindowBodyVisible(u.settingsHub) then self:RenderVotingStatus() end
+    end
+    if self.rerollContext and not self:ReleaseContextValid(self.rerollContext) then self:CloseReroll() end
+    if self:WindowBodyVisible(u.correction) then self:RenderCorrection() end
+    if self:WindowBodyVisible(u.history) then self:ShowHistory(self.historyFilter,self.historyGuildBank) end
     self:RenderLootWindows()
     self:RenderSettings()
 
@@ -1288,21 +1344,23 @@ function A:Render()
     if newlyOpened or restorePopup then
         u.main:Hide();u.voting:Hide();u.lootPanels.timer.window:Hide();u.lootPanels.timer.manage:Hide();u.popup:Show()
     end
-    if u.popup:IsVisible() then
+    if self:WindowBodyVisible(u.popup) then
         self:MarkResponsePopups(rows)
         local responseHeight=u.popup:GetHeight()
-        self:RenderResponseCards(rows,hidden)
+        local painted=self:RefreshResponseCards(rows,hidden)
         if self.responseHoverCard then
             self:ShowResponseItemTooltip(self.responseHoverCard,self.responseHoverOwner,true)
         else
             self:RenderSelectedLootTooltip(u.responseLootPane,self:ResponseTooltipItem())
         end
-        self:ResizeReadableWindow(u.popup,u.popup:GetWidth(),responseHeight)
-        if responseHeight~=u.popup:GetHeight() then self:ClampWindowPosition(u.popup) end
+        if painted or u.popup.nrtTooltipContentHeight~=u.responseLootPane.contentHeight then
+            self:ResizeReadableWindow(u.popup,u.popup:GetWidth(),responseHeight)
+            if responseHeight~=u.popup:GetHeight() then self:ClampWindowPosition(u.popup) end
+        end
     else
         self.responseEligibilityKey=self:ResponseEligibilityKey(rows,hidden)
     end
-    for _,frame in ipairs(self.allWindowFrames) do self:RefreshWindowChrome(frame) end
+    for _,frame in ipairs(self.allWindowFrames) do if frame:IsShown() then self:RefreshWindowChrome(frame) end end
     if self.demo and s and #(s.trackedLoot or {})>0 and self:IsMaster() and self.testLootShownSID~=s.id then
         self.testLootShownSID=s.id
         u.main:Hide();u.voting:Hide();u.popup:Hide()
@@ -1330,6 +1388,27 @@ function A:RenderCorrection()
     u.correctionStatus:SetText(not current and "This award or session changed. Close this window and reopen the correction." or (limitReached and "Up to 10 corrections per item are supported." or (not self:IsMaster() and "Only the current master looter can confirm a correction." or "This updates the award record and preserves its audit trail.\nArrange any item transfer manually.")))
 end
 
+function A:RenderVotingClock()
+    local u=self.ui
+    if not u or not (self:WindowBodyVisible(u.main) or self:WindowBodyVisible(u.voting)) then return end
+    self:RenderCouncilTimer()
+    local item=self.state and self:ItemByID(self.selectedItem)
+    if item then
+        local remaining=item.deadline and math.max(0,item.deadline-A.Client:ServerTime())
+        local phase="Responses: "..item.status.." | Voting: "..item.voting..(remaining and " | "..remaining.."s left" or "")
+        u.itemStatus:SetText(phase..(item.winner and " | Winner: "..self:FullDisplayName(item.winner) or "")
+            ..((item.awardRevision or 1)>1 and " | Corrected "..(item.awardRevision-1).." time(s)" or ""))
+        if self:WindowBodyVisible(u.voting) then
+            local view=self:VisibleVoting(item)
+            u.votingStatus:SetText(phase.."\nResults: "..(view.totals and "Visible to you" or "Concealed"))
+        end
+        if remaining==0 then
+            u.vote:SetEnabled(false);u.pickCandidate:SetEnabled(false)
+            for _,row in ipairs(u.candidates) do row.pick:SetEnabled(false) end
+        end
+    end
+end
+
 function A:RenderVotingStatus()
     if not self.ui then return end
     if not self:CanViewCouncil() then self.ui.main:Hide();self.ui.voting:Hide() end
@@ -1346,8 +1425,9 @@ function A:RenderVotingStatus()
     u.ruleLimit:SetText(rules.limit .. (rules.limit==1 and " Candidate" or " Candidates"))
     u.ruleVisibility:SetText("Reveal results: " .. labels[rules.visibility])
     u.ruleNames:SetText("Voter identities: " .. (rules.names and "Shown with revealed results" or "Totals Only"))
-    local item = s and self:ItemByID(self.selectedItem or 1)
-    u.votingItem:SetText(item and item.link or "Select an item in the loot desk")
+    local item = self.selectedItem and s and self:ItemByID(self.selectedItem)
+    if item then local name,r,g,b=self:CollectedLootLabel(item);u.votingItem:SetText(name);u.votingItem:SetTextColor(r,g,b)
+    else u.votingItem:SetText("Select an item in the loot desk");u.votingItem:SetTextColor(1,1,1) end
     local ballotRules = item and item.votingRules or rules
     local open = item and item.voting == "open" and (not item.deadline or A.Client:ServerTime() < item.deadline)
     local view = item and self:VisibleVoting(item)
@@ -1355,7 +1435,7 @@ function A:RenderVotingStatus()
     local canVote = self:IsCouncil() and open
     local selectedRevision = self:CandidateResponseRevision(item,self.selectedCandidate)
     u.votingCandidate:SetText("Candidate: " .. (self.selectedCandidate or "Choose with Previous / Next"))
-    self:RenderEquipment()
+    if self:WindowBodyVisible(u.voting) then self:RenderEquipment() end
     local pick = canVote and selectedRevision ~= nil and (item.votingSelfVotes or self.selectedCandidate ~= self.me)
     u.vote:SetEnabled(pick)
     local pending=self:PendingCouncilVote(item)

@@ -50,7 +50,8 @@ end
 
 function A:RecordCouncilBatchGUID(id,guid)
     local n=self.nativeLoot
-    if not self:IsMaster() or not n or n.sid~=(self.state and self.state.id) or not n.batches or not id then return end
+    if not self:IsMaster() or not n or n.sid~=(self.state and self.state.id) or not id or not self:LootConfiguration().bossPrompt then return end
+    n.batches=n.batches or {}
     local match
     for _,batch in pairs(n.batches) do
         if batch.guids[guid] then return end
@@ -65,6 +66,15 @@ function A:RecordCouncilBatchGUID(id,guid)
     end
     if match and not match.ambiguous then
         match.expected[id]=match.expected[id]-1;match.guids[guid]=true
+    elseif not match and n.generation>0 and (self.corpseOpen or (n.lastCorpseAt and self.Client:Uptime()-n.lastCorpseAt<=8)) then
+        -- A self-loot message plus a new exact bag GUID can also establish
+        -- manually collected council loot from this recently opened corpse.
+        local batch=n.batches[n.generation]
+        if not batch then
+            batch={sid=self.state.id,created=self.Client:Uptime(),expected={},guids={},count=0,closed=not self.corpseOpen,closedAt=n.lastCorpseAt}
+            n.batches[n.generation]=batch
+        end
+        if not batch.ambiguous then batch.guids[guid]=true;batch.count=batch.count+1 end
     end
 end
 
@@ -80,21 +90,30 @@ function A:TickCouncilLootPrompt()
     local chosen,best
     for generation,batch in pairs(native.batches) do
         if batch.ambiguous or now-batch.created>180 then native.batches[generation]=nil
-        elseif batch.closed and (not best or generation<best) then chosen,best=batch,generation end
+        elseif batch.closed and (not batch.nextCheck or now>=batch.nextCheck) and (not best or generation<best) then chosen,best=batch,generation end
     end
     if not chosen then return end
-    for _,remaining in pairs(chosen.expected) do if remaining>0 then return end end
+    local incomplete=false
+    for _,remaining in pairs(chosen.expected) do if remaining>0 then incomplete=true;break end end
+    if incomplete and now-(chosen.closedAt or chosen.created)<5 then chosen.nextCheck=now+1;return end
     local entries={}
     for guid in pairs(chosen.guids) do
         local entry=self:TrackedByGUID(guid)
-        if not entry then return end
-        if entry.holder==self.me and not entry.routePolicy and entry.verifiedHolder==true and self:CanQueueTrackedLoot(entry) then
+        if not entry then
+            if now-(chosen.closedAt or chosen.created)<5 then return end
+        elseif entry.holder==self.me and not entry.routePolicy and entry.verifiedHolder==true and self:CanQueueTrackedLoot(entry) then
             entries[#entries+1]={tracked=entry.id,guid=guid}
-        end
+        else chosen.guids[guid]=nil end
     end
     table.sort(entries,function(a,b) return a.tracked<b.tracked end)
-    native.batches[best]=nil
-    if #entries>0 then self:ShowCouncilLootPrompt({sid=chosen.sid,queue=entries}) end
+    if #entries==0 then
+        if not next(chosen.guids) and not incomplete then native.batches[best]=nil
+        else chosen.nextCheck=now+2 end
+        return
+    end
+    for _,entry in ipairs(entries) do chosen.guids[entry.guid]=nil end
+    if not next(chosen.guids) and not incomplete then native.batches[best]=nil end
+    self:ShowCouncilLootPrompt({sid=chosen.sid,queue=entries})
 end
 
 -- Native receipts identify a distribution event, never a physical bag GUID.
@@ -120,6 +139,13 @@ function A:ReduceNativeReceipt(sender,p)
     local route=rule and rule.action=="assign" and self:LootRoute(rule,p.reason)
     if not route or self:PolicyTarget(route)~=p.target
         or (route.note or "")~=p.note then return false,"Native delivery policy requires review." end
+    -- Confirmed green utility loot is not council loot or persistent award
+    -- history. Keep the idempotency receipt, without consuming active slots.
+    if p.quality==2 and (p.reason=="Guild Bank" or p.reason=="Disenchant") then
+        s.nativeReceipts[p.token]={target=p.target,link=p.link,quantity=p.quantity,
+            source=p.source,slot=p.slot,quality=p.quality,reason=p.reason,note=p.note,revision=p.revision,at=p.at}
+        return true
+    end
     if #s.items>=40 or #s.trackedLoot>=80 then return false,"Active loot is full; native delivery recording is pending." end
     local entry={id=self:NextIdentity("tracked"),link=p.link,quality=p.quality,holder=p.target,
         manual=true,verifiedHolder=false,kind="unknown",observedAt=p.at,quantity=p.quantity,
@@ -172,23 +198,52 @@ function A:NativeLootState()
     if not self.nativeLoot or self.nativeLoot.sid~=sid then
         local pending={}
         if sid and type(NauseRaidToolsDB)=="table" then
-            NauseRaidToolsDB.nativePendingReceipts=NauseRaidToolsDB.nativePendingReceipts or {}
-            pending=NauseRaidToolsDB.nativePendingReceipts[sid] or {}
-            NauseRaidToolsDB.nativePendingReceipts[sid]=pending
-            for _,result in pairs(pending) do result.retryAt=nil end
+            local db=NauseRaidToolsDB
+            db.nativePendingReceipts=type(db.nativePendingReceipts)=="table" and db.nativePendingReceipts or {}
+            local journal=db.nativePendingReceipts
+            local history=self.state.historyID or sid
+            pending=type(journal[history])=="table" and journal[history] or {}
+            journal[history]=pending
+            -- Session recovery rotates the transport ID but not the award
+            -- history ID. Retain confirmed receipts, never an in-flight give.
+            -- Migrate the immediately previous transport bucket from old builds.
+            for _,source in ipairs({sid,self.state.recoveredFrom or sid}) do
+                local previous=journal[source]
+                if source~=history and type(previous)=="table" then
+                    for token,result in pairs(previous) do
+                        if not pending[token] then pending[token]=result end
+                    end
+                    journal[source]=nil
+                end
+            end
+            for token,result in pairs(pending) do
+                if type(result)~="table" or type(result.data)~="table" or result.data.token~=token
+                    or type(result.data.at)~="number" then pending[token]=nil
+                else result.retryAt=nil end
+            end
         end
+        -- An already-open corpse belongs to the previous transport context.
+        -- Require a fresh open before issuing another physical give.
+        local oldCorpse=self.nativeLoot and self.corpseOpen and true or nil
         self.nativeLoot={sid=sid,generation=0,serial=0,nonce=tostring(math.random(100000,999999)),
-            pending=pending,rejected={},confirmed=0,failed=0}
+            pending=pending,rejected={},retry={},confirmed=0,failed=0,manualSelection=oldCorpse}
+        if oldCorpse then self.lootRoutingStatus="Session changed; close and reopen the corpse before automatic routing" end
     end
     return self.nativeLoot
 end
 
 function A:FlushNativeReceipts()
+    if not self.state or self.recoveryPending or self.responseWorldLoading or not self:IsMaster() or self.state.masterBlocked then return end
     local native=self:NativeLootState()
     local now=self.Client:Uptime()
     for token,result in pairs(native.pending) do
         if self.state.nativeReceipts and self.state.nativeReceipts[token] then native.pending[token]=nil
-        elseif not result.retryAt or now>=result.retryAt then
+        elseif (not result.owner or result.owner==self.me) and self.Client:ServerTime()-result.data.at>43200 then
+            if not result.expired then
+                result.expired=true
+                self:NativeRecordFailure(token,"Receipt expired; review the native delivery manually.")
+            end
+        elseif (not result.owner or result.owner==self.me) and (not result.retryAt or now>=result.retryAt) then
             result.retryAt=now+5
             self:Act("corpseNativeReceipt",self.Copy(result.data))
             if self.state.nativeReceipts and self.state.nativeReceipts[token] then native.pending[token]=nil end
@@ -240,15 +295,72 @@ function A:ConfirmNativeClear(items)
     attempt.data.at=self.Client:ServerTime()
     if attempt.data.action=="council" then
         self:RememberNativeCouncilPickup(attempt.data)
-    else native.pending[attempt.data.token]={data=attempt.data} end
+    else native.pending[attempt.data.token]={data=attempt.data,owner=self.me} end
     self.corpseScanSoon=true
     self.lootRoutingStatus=attempt.data.action=="council" and "Council loot collected by Master Looter; awaiting bag tracking, not awarded"
         or "Master Loot delivery confirmed; records synchronise in the background"
 end
 
-function A:TickNativeLoot()
-    if not self.state or self.demo or self.state.groupTest or not self.Client:InRaid() or not self.Client:ClockReady() then return end
+-- Native manual loot and NRT automatic routing must never compete for the
+-- same corpse. Finish any already-sent receipt, but do not send another
+-- award until this corpse closes once a manual Master Loot list is opened.
+function A:PauseNativeLootForManualSelection()
+    if not self.state or self.demo or self.state.groupTest or not self.corpseOpen
+        or not self:IsMaster() or self.state.masterBlocked or self.Client:Combat() then return false end
+    local actual,mode=self:ReadGameMaster()
+    if actual~=self.me or mode~="game" then return false end
+    self:NativeLootState().manualSelection=true
+    self.lootRoutingStatus="Manual Master Loot selected; automatic corpse routing pauses until the loot window closes"
+    return true
+end
+
+-- On Forever, third-party loot windows may call LootSlot without populating
+-- the default LootFrame selection. The native Assign Loot menu then has no
+-- slot to pass to GetMasterLootCandidate. Only repair a selection when the
+-- observed LootSlot call still identifies a real, eligible corpse item.
+-- Never replace Blizzard functions or infer a slot from menu position.
+function A:NativeManualLootSlot(slot)
+    if not self.Client:IsForever() or not self.corpseOpen or not integer(slot,1,40) then return end
+    local n=invoke(GetNumLootItems)
+    local threshold=invoke(GetLootThreshold)
+    if not integer(n,1,40) or slot>n or not integer(threshold,0,5) then return end
+    local link=invoke(GetLootSlotLink,slot)
+    local _,name,quantity,fourth,fifth,sixth=invoke(GetLootSlotInfo,slot)
+    local quality,locked=fifth,sixth
+    if integer(fourth,0,5) and type(fifth)=="boolean" then quality,locked=fourth,fifth end
+    if not itemID(link) or type(name)~="string" or name=="" or not integer(quantity,1,10000)
+        or not integer(quality,threshold,5) or locked then return end
+    if not self:PauseNativeLootForManualSelection() then return end
+    local frame=LootFrame
+    if not frame or not LootFrameMixin then return end
+    -- Leave a valid native selection alone, including one made by another
+    -- loot UI. Only refresh a previous NRT fallback or fill missing fields.
     local native=self:NativeLootState()
+    local previous=native.manualFallback
+    local selected=frame.selectedSlot
+    local previousOwned=previous and selected==previous.slot and frame.selectedItemName==previous.name
+        and frame.selectedQuality==previous.quality
+    if integer(selected,1,n) and not previousOwned then
+        if selected~=slot or (type(frame.selectedItemName)=="string" and integer(frame.selectedQuality,0,5)) then return end
+    end
+    if not integer(selected,1,n) or previousOwned then frame.selectedSlot=slot end
+    frame.selectedItemName=name
+    frame.selectedQuality=quality
+    native.manualFallback={slot=slot,name=name,quality=quality}
+end
+
+-- Post-hook only: no replacement of secure client functions, no calls to
+-- GiveMasterLoot, and no automatic click inside the native menu.
+if type(hooksecurefunc)=="function" and type(LootSlot)=="function" then
+    pcall(hooksecurefunc,"LootSlot",function(slot)
+        pcall(A.NativeManualLootSlot,A,slot)
+    end)
+end
+
+function A:TickNativeLoot()
+    if not self.state or self.demo or self.state.groupTest or self.recoveryPending or self.responseWorldLoading or not self.Client:InRaid() or not self.Client:ClockReady() then return end
+    local native=self:NativeLootState()
+    native.retry=native.retry or {}
     self:FlushNativeReceipts()
     local items=self:NativeCorpseContents()
     self:ConfirmNativeClear(items)
@@ -260,6 +372,7 @@ function A:TickNativeLoot()
         return
     end
     if not self:IsMaster() or self.state.masterBlocked or self.Client:Combat() or not self.corpseOpen then return end
+    if native.manualSelection then return end
     local actual,status=self:ReadGameMaster()
     if actual~=self.me or status~="game" then return end
     if type(GetMasterLootCandidate)~="function" or type(GiveMasterLoot)~="function" then
@@ -281,7 +394,7 @@ function A:TickNativeLoot()
         end
         if policy and not item.locked and (not item.quest or policy.action=="quest") and item.quality>=threshold then
             local key=item.source..":"..item.slot..":"..itemID(item.link)
-            if not native.rejected[key] then
+            if not native.rejected[key] and (not native.retry[key] or self.Client:Uptime()>=native.retry[key].at) then
                 local target=self:PolicyTarget(policy)
                 local unit=target and self.roster[target]
                 local candidate
@@ -300,7 +413,7 @@ function A:TickNativeLoot()
                     if not current or current.source~=item.source or current.link~=item.link
                         or current.quantity~=item.quantity or current.locked
                         or (current.quest and policy.action~="quest")
-                        or not self.corpseOpen or master~=self.me or mode~="game"
+                        or native.manualSelection or not self.corpseOpen or master~=self.me or mode~="game"
                         or not self:IsMaster() or self.state.masterBlocked or self.Client:Combat() then return end
                     if policy.action=="quest" and (target~=self.me or not self:LootConfiguration().collection
                         or self.state.autoCollect==false or self:IsLootException(current.link)
@@ -320,8 +433,14 @@ function A:TickNativeLoot()
                     native.active=attempt
                     local ok,result=self.Client:Invoke(GiveMasterLoot,item.slot,candidate)
                     if (not ok or result==false) and native.active==attempt then
-                        native.active=nil;native.rejected[key]=true;native.failed=native.failed+1
-                        self.lootRoutingStatus="Native Master Loot call failed; distribute that item manually."
+                        native.active=nil
+                        if result==false and ok and not native.retry[key] then
+                            native.retry[key]={at=self.Client:Uptime()+1}
+                            self.lootRoutingStatus="Master Loot was declined; retrying once after rechecking the corpse."
+                        else
+                            native.rejected[key]=true;native.failed=native.failed+1
+                            self.lootRoutingStatus="Native Master Loot call failed; distribute that item manually."
+                        end
                     end
                     return
                 end
@@ -335,17 +454,31 @@ function A:NativeLootEvent(event,...)
     local native=self:NativeLootState()
     if event=="LOOT_OPENED" then
         if not self.corpseOpen then
-            native.generation=native.generation+1;native.active=nil;native.settling=nil;native.rejected={}
+            native.generation=native.generation+1;native.active=nil;native.settling=nil;native.rejected={};native.retry={}
+            native.manualSelection=nil;native.manualFallback=nil
         end
-        self.corpseOpen=true;self.corpseScanSoon=true
+        self.corpseOpen=true;native.lastCorpseAt=self.Client:Uptime();self.corpseScanSoon=true
+    elseif event=="OPEN_MASTER_LOOT_LIST" then self:PauseNativeLootForManualSelection()
     elseif event=="LOOT_READY" then self.corpseScanSoon=true
     elseif event=="LOOT_CLOSED" then
         self:ConfirmNativeClear(self:NativeCorpseContents())
         self.corpseOpen=false
         local batch=native.batches and native.batches[native.generation]
-        if batch then batch.closed=true end
+        native.lastCorpseAt=self.Client:Uptime()
+        if batch then batch.closed=true;batch.closedAt=native.lastCorpseAt end
         if native.active then native.failed=native.failed+1 end
         native.active=nil;native.settling=nil;self.corpseScanSoon=true
+        -- Only clear the tuple we supplied, not a later Blizzard selection.
+        local fallback=native.manualFallback
+        if fallback then
+            pcall(function()
+                if LootFrame and LootFrame.selectedSlot==fallback.slot
+                    and LootFrame.selectedItemName==fallback.name and LootFrame.selectedQuality==fallback.quality then
+                    LootFrame.selectedSlot=nil;LootFrame.selectedItemName=nil;LootFrame.selectedQuality=nil
+                end
+            end)
+        end
+        native.manualSelection=nil;native.manualFallback=nil
     elseif event=="LOOT_SLOT_CLEARED" then
         local slot=...
         local attempt=native.active

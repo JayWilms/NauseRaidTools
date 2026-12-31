@@ -12,7 +12,7 @@ local function positionHeight(self,p)
     end
     return p.height
 end
-local pageOrder={"Session","Raid Tools","Tier Goals","Loot Configuration","Responses","Council","Alerts","Announcements","Display","Profiles","Advanced"}
+local pageOrder={"Session","Raid Tools","Tier Goals","Loot Configuration","Responses","Council","Alerts","Display","Profiles","Advanced"}
 local pageLabels={Profiles="Raid Profiles",["Loot Configuration"]="Loot Rules"}
 local settingsSubpages={
     Session={{"Raid Session"},{"Before the Raid","Before the Raid"},{"Session Recovery"}},
@@ -513,24 +513,6 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     u.warningApply=button(alerts,"Apply Thresholds",0,0,180,function() local c=A:WarningSettings();c.early=(tonumber(u.warningEarly:GetText()) or -1)*60;c.urgent=(tonumber(u.warningUrgent:GetText()) or -1)*60;if A:ApplyWarningSettings(c) then u.warningEarly:ClearFocus();u.warningUrgent:ClearFocus();A:SettingsFeedback("Warning thresholds applied.","Alerts") end end)
     position(u.warningApply,alerts,function(w) return w-180 end,446,180,28)
     description(alerts,"These thresholds also colour the Timer bars. A popup needs a known remaining trade time.",498);alerts:SetHeight(560)
-    local announcements=u.settingsPages.Announcements.content
-    section(announcements,"Raid Warning",0)
-    section(announcements,"Raid Chat",128)
-    u.announcementToggles={}
-    for _,option in ipairs({
-        {"awards","Item Awards","Show winners on screen. Includes corrected awards and automatic awards. Uses raid chat if the host cannot send Raid Warnings.",38},
-        {"responses","Responses Open","Post when the Master Looter releases items for responses.",166},
-        {"tracked","Tracked for Council","Post when items first become available to queue for council.",239},
-        {"links","Clickable Item Links","Try native item links; use plain text when the chat API reports an error.",312},
-    }) do
-        local key=option[1]
-        local control=button(announcements,"",0,0,76,function()
-            A:Act("announcementSetting",{key=key,enabled=not A:AnnouncementSettings()[key]})
-        end)
-        switch(control);u.announcementToggles[key]=control
-        row(announcements,option[2],option[3],option[4],control,76)
-    end
-    announcements:SetHeight(385)
     local council=u.settingsPages.Council.content;u.councilSettingsContent=council;u.councilSettingsScroll=u.settingsScrolls.Council
     u.councilMembershipHeading=section(council,"Saved Council",0)
     u.masterCouncil=text(council,"",11,0,-36,690)
@@ -1381,7 +1363,7 @@ function A:SettingsSaveHint(page)
     return "Changes save automatically. Fields with Save or Apply buttons need that action to take effect."
 end
 
-local sharedSettingsPages={Session=true,["Loot Configuration"]=true,Responses=true,Council=true,Alerts=true,Announcements=true,Profiles=true}
+local sharedSettingsPages={Session=true,["Loot Configuration"]=true,Responses=true,Council=true,Alerts=true,Profiles=true}
 function A:RefreshSettingsContext()
     local u,s=self.ui,self.state
     if not u or not u.settingsStatus or not u.settingsAccess then return end
@@ -1504,11 +1486,6 @@ function A:RenderSettingsPresentation()
     if u.textSizePicker and self.UITextSize then u.textSizePicker:SetText(self:UITextSize()) end
     if u.minimapButtonToggle and self.MinimapButtonSettings then switchValue(u.minimapButtonToggle,self:MinimapButtonSettings().visible) end
     self:RefreshSettingsContext()
-    local announcements=self:AnnouncementSettings()
-    for key,control in pairs(u.announcementToggles) do
-        control:SetEnabled(self:CanConfigureRaid() and not self.recoveryPending)
-        switchValue(control,announcements[key])
-    end
     local assistant=self:RaidSettings().recoveryAssistant
     u.recoveryAssistant:SetText(assistant and self:PlayerLabel(assistant) or "No Raid Assistant Selected")
     u.recoveryAssistant:SetEnabled(self.Client:InRaid() and not self.demo and self:IsLeader() and not self.recoveryPending)
@@ -1573,7 +1550,7 @@ function A:SelectSettingsPage(name,subpage)
 end
 function A:ShowSettings()
     if self:BuildUI()==false then return false end
-    self:Render();self.ui.settingsHub:Show()
+    self.ui.settingsHub:Show();self:Render()
 end
 
 function A:ShowRaidCheckRequirements()

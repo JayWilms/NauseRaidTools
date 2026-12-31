@@ -157,6 +157,12 @@ end
 function A:RefreshWindowChrome(frame)
     if frame.nrtChrome~=true then return end
     local locked=self:WindowLocked(frame)
+    local width=(self.ui and frame==self.ui.main) and self.ui.votingSurface:GetWidth() or frame:GetWidth()
+    local layoutButton=frame.layoutModeButton
+    local mode=layoutButton and self:LootWindowLayout(layoutKinds[frame.nrtWindowName]) or ""
+    local key=table.concat({tostring(locked),tostring(frame.nrtCollapsed),width,mode,tostring(frame.resizeGrip)},":")
+    if frame.nrtChromePaint==key and frame.nrtCollapsed~=true then return end
+    frame.nrtChromePaint=key
     frame.lockButton.locked=locked
     for _,part in ipairs(frame.lockButton.iconParts or {}) do
         part:SetColorTexture(locked and .94 or .84,locked and .75 or .86,locked and .40 or .89,1)
@@ -168,9 +174,7 @@ function A:RefreshWindowChrome(frame)
     frame.lockButton.shackle:SetPoint("TOPLEFT",locked and 7 or 10,-4)
     frame.lockButton.leftStem:SetShown(locked)
     frame.collapseButton:SetText(frame.nrtCollapsed==true and "+" or "−")
-    local width=(self.ui and frame==self.ui.main) and self.ui.votingSurface:GetWidth() or frame:GetWidth()
     frame.nrtHeader:SetWidth(width)
-    local layoutButton=frame.layoutModeButton
     if layoutButton then
         local full=self:LootWindowLayout(layoutKinds[frame.nrtWindowName])=="Full"
         for _,part in ipairs(layoutButton.backSquare) do part:SetShown(full) end
@@ -218,6 +222,7 @@ function A:ToggleWindowCollapse(frame)
         self:FinishWindowMove(frame)
     end
     self:RefreshWindowChrome(frame)
+    if frame.nrtCollapsed~=true and self.ui then self.backgroundRenderPending=true end
 end
 function A:InstallWindowChrome(frame,name,button)
     frame.nrtWindowName=name
@@ -510,6 +515,23 @@ function A:FitVotingItemHeader()
     u.itemTitle:SetWidth(width);u.itemDetails:SetWidth(width)
 end
 
+function A:WindowBodyVisible(frame)
+    return frame and frame.nrtCollapsed~=true and frame:IsVisible() == true
+end
+
+function A:EnsureVotingLayout()
+    local u=self.ui
+    local frame=u and u.main
+    if not frame then return end
+    local key=table.concat({frame:GetWidth(),frame:GetHeight(),self:LootWindowLayout("voting"),tostring(self:IsMaster())},":")
+    if frame.nrtVotingLayoutKey~=key then
+        self:LayoutReadableWindow(frame)
+    else
+        self.networkMetrics=self.networkMetrics or {}
+        self.networkMetrics.votingLayoutSkips=(self.networkMetrics.votingLayoutSkips or 0)+1
+    end
+end
+
 function A:LayoutReadableWindow(frame)
     local u=self.ui
     if not u then return end
@@ -631,6 +653,7 @@ function A:LayoutReadableWindow(frame)
         place(u.responseScroll,16,68,math.max(1,listWidth),math.max(1,h-118))
         self:LayoutResponseCards()
     elseif frame==u.main then
+        frame.nrtVotingLayoutKey=table.concat({w,h,self:LootWindowLayout("voting"),tostring(self:IsMaster())},":")
         -- All panels fit within the actual window; never crop a larger canvas.
         local compact=self:LootWindowLayout("voting")=="Compact"
         local sidebar=math.min(304,math.max(264,math.floor(w*304/1100+0.5)))

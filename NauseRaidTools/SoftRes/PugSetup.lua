@@ -492,8 +492,8 @@ function S:ChooseRun(mode,limit)
     return choose(self,mode,limit)
 end
 local packet=A.Packet
-function A:Packet(sender,p)
-    packet(self,sender,p)
+function A:Packet(sender,p,...)
+    packet(self,sender,p,...)
     local session=S.session
     if session and session.selectedInstances and not session.locked and session.owner==self.leader then
         S.popupSessions=S.popupSessions or {}

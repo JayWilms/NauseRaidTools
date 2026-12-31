@@ -256,7 +256,7 @@ end
 function A:PendingResponseItems()
     local pending={}
     for _,item in ipairs(self.state and self.state.items or {}) do
-        if (item.status=="open" or item.status=="closed") and not item.automaticAssignment then
+        if (item.status=="open" or item.status=="closed") and self:CouncilItemVisible(item) then
             for name in pairs(item.responseMembers or {}) do
                 if self.roster[name] and not item.responses[name] then
                     pending[#pending+1]=item
@@ -437,10 +437,15 @@ function A:RenderResponseCardTimers()
             else countdown="No time limit" end
             if card.countdown:GetText()~=countdown then card.countdown:SetText(countdown) end
             card.bar:SetValue(remaining)
-            if not open or not available or not clockReady then card.bar:SetStatusBarColor(.35,.35,.38)
-            elseif timed and remaining<=10 then card.bar:SetStatusBarColor(.85,.34,.27)
-            elseif timed and remaining<=20 then card.bar:SetStatusBarColor(.95,.6,.1)
-            else card.bar:SetStatusBarColor(.77,.60,.34) end
+            local style=(not open or not available or not clockReady) and "closed" or timed and remaining<=10 and "urgent"
+                or timed and remaining<=20 and "soon" or "normal"
+            if card.timerStyle~=style then
+                card.timerStyle=style
+                if style=="closed" then card.bar:SetStatusBarColor(.35,.35,.38)
+                elseif style=="urgent" then card.bar:SetStatusBarColor(.85,.34,.27)
+                elseif style=="soon" then card.bar:SetStatusBarColor(.95,.6,.1)
+                else card.bar:SetStatusBarColor(.77,.60,.34) end
+            end
             local canRespond=open==true and clockReady and available
             local canSubmit=canRespond and #card.note:GetText()<=100
             if card.canRespond~=canRespond or card.canSubmit~=canSubmit then

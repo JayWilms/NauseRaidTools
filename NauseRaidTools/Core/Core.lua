@@ -1,8 +1,8 @@
 local _, A = ...
 NauseRaidTools = A
 A.displayName = "Nause Raid Tools"
-A.version = "1.0.0"
-A.protocol = 23
+A.version = "1.0.10"
+A.protocol = 24
 A.defaultResponseDuration = 180
 A.confirmationDialogs = {}
 A.responses = {"BIS", "Upgrade", "Minor Upgrade", "Off-Spec", "PvP", "Pass"}
@@ -136,14 +136,17 @@ function A:DisplayName(name)
     return short
 end
 
-function A:Changed()
+function A:Changed(deferRender)
+    if self.ImportArchivedAwards then self:ImportArchivedAwards() end
     if self.NotifyLootSuggestions then self:NotifyLootSuggestions() end
     if self.PreloadSessionItems then self:PreloadSessionItems() end
     if self.corpseOpen or (self.state and next(self.state.corpseRoutes or {})) then self.corpseScanSoon=true end
     if self.PrimeLootBagSnapshot then self:PrimeLootBagSnapshot() end
     if self.PruneActiveCaches then self:PruneActiveCaches() end
     if self.PersistSession then self:PersistSession() end
-    if self.Render then self:Render() end
+    if self.PersistPeerSession then self:PersistPeerSession() end
+    if deferRender then self.backgroundRenderPending=true
+    elseif self.Render then self.backgroundRenderPending=nil;self:Render() end
 end
 
 function A:Record(item)
@@ -193,13 +196,13 @@ function A:Reduce(sender, p)
     if p.op=="responsePopupReady" then return self:ReduceResponsePopupReady(sender,p.windows) end
     if p.op=="reopenPending" then return self:ReopenPendingResponses(sender,p) end
     if p.op=="corpseNativeReceipt" then return self:ReduceNativeReceipt(sender,p) end
-    if p.op=="lootConfiguration" or p.op=="routeLoot" or p.op=="corpsePrepare" or p.op=="corpseReady" or p.op=="corpseStarted" or p.op=="corpseCleared" or p.op=="corpseFailed" or p.op=="corpseReceipt" then
+    if p.op=="archiveSetting" or p.op=="lootConfiguration" or p.op=="routeLoot" or p.op=="corpsePrepare" or p.op=="corpseReady" or p.op=="corpseStarted" or p.op=="corpseCleared" or p.op=="corpseFailed" or p.op=="corpseReceipt" then
         return self:ReduceLootConfiguration(sender,p)
     end
     if s.groupTest and (p.op=="lootReport" or p.op=="tradeReceipt" or p.op=="tradeActivity" or p.op=="autoCollect") then
         return false,"Shared tests use simulated loot only. Real collection and trade reporting are disabled."
     end
-    if p.op=="archiveCompleted" then return self:ReduceArchive(sender,p) end
+    if p.op=="archiveCompleted" or p.op=="autoArchiveCompleted" then return self:ReduceArchive(sender,p) end
     if p.op=="suggestLoot" or p.op=="dismissLootSuggestion" then return self:ReduceLootSuggestion(sender,p) end
     if p.op == "tradeReceipt" or p.op == "tradeActivity" or p.op == "lootReport" or p.op == "autoCollect" or p.op == "queueLoot" or p.op == "manualLoot" or p.op == "bagLoot" or p.op == "lootHolder" or p.op == "confirmDelivery" or p.op == "reopenDelivery" then
         return self:ReduceLoot(sender, p)
@@ -217,11 +220,7 @@ function A:Reduce(sender, p)
         if not self.demo then NauseRaidToolsDB.responseOptions=self.Copy(options) end
         return true
     elseif p.op=="announcementSetting" then
-        if sender~=self.leader then return false,"Only the raid leader changes raid announcements." end
-        local settings=self:EditAnnouncementSetting(p)
-        if not settings then return false,"Invalid announcement setting." end
-        s.announcementSettings=settings
-        return true
+        return false,"Loot announcements are automatic; this setting was removed."
     elseif p.op=="warningSettings" then
         if sender~=self.leader then return false,"Only the raid leader changes warning settings." end
         local settings=self:CleanWarningSettings(p.settings)

@@ -13,6 +13,7 @@ function A:LootQueueStatus(entry, item, remaining, early)
         if entry.manual or entry.holder == item.winner then return 2, "Confirm Delivery" end
         return remaining and remaining <= early and 1 or 3, "Trade to " .. self:DisplayName(item.winner)
     end
+    if entry.routePolicy then return 5,"Awaiting automatic award" end
     if self:LootSuggestion(entry) then return 2, "Council suggestion" end
     if self:CanQueueTrackedLoot(entry) then return 4, "Queue for council" end
     return 5, item and item.status == "open" and "Responses open" or "Awaiting award"
@@ -191,7 +192,7 @@ end
 
 function A:RenderLootWindows()
     if not self.ui or not self.ui.lootPanels then return end
-    self:RenderLootTimers()
+    if self.ui.lootTimers and self:WindowBodyVisible(self.ui.lootTimers.window) then self:RenderLootTimers() end
     local panel=self.ui.lootPanels.timer
     local selected=self:TrackedByID(self.selectedTracked or 0)
     if self:IsCompletedUtilityAssignment(selected) then self.selectedTracked=nil;selected=nil end
@@ -203,21 +204,34 @@ function A:RenderLootWindows()
         panel.window:Hide(); panel.manage:Hide(); return
     end
     local s=self.state
-    if panel.discoverySID~=s.id then panel.discoverySID=s.id;panel.discoveryID=0;panel.page=0;panel.scroll:SetVerticalScroll(0) end
-    local newest=panel.discoveryID or 0
-    for _,entry in ipairs(s.trackedLoot or {}) do
-        if not self:IsCompletedUtilityAssignment(entry) then newest=math.max(newest,entry.id) end
+    if panel.discoverySID~=s.id then panel.discoverySID=s.id;panel.discoveryID=0;panel.discoveryRev=nil;panel.discoveryPoll=0;panel.page=0;panel.scroll:SetVerticalScroll(0) end
+    local now=self.Client:Uptime()
+    local count=#(s.trackedLoot or {})
+    local lootConfig
+    if panel.discoveryRev~=self.rev or panel.discoveryCount~=count or now>=(panel.discoveryPoll or 0) then
+        panel.discoveryRev,panel.discoveryCount,panel.discoveryPoll=self.rev,count,now+5
+        local newest=panel.discoveryID or 0
+        lootConfig=self:LootConfiguration()
+        for _,entry in ipairs(s.trackedLoot or {}) do
+            if self:LootEntryVisible(entry,lootConfig) and not self:IsCompletedUtilityAssignment(entry) then newest=math.max(newest,entry.id) end
+        end
+        if newest>(panel.discoveryID or 0) and self:LootWindowAutoOpen()
+            and (not self.ui.itemTools or not self.ui.itemTools:IsShown()) then panel.window:Show() end
+        panel.discoveryID=newest
     end
-    if newest>(panel.discoveryID or 0) and self:LootWindowAutoOpen()
-        and (not self.ui.itemTools or not self.ui.itemTools:IsShown()) then panel.window:Show() end
-    panel.discoveryID=newest
+    if not self:WindowBodyVisible(panel.window) and not self:WindowBodyVisible(panel.manage) then
+        self.networkMetrics=self.networkMetrics or {}
+        self.networkMetrics.hiddenLootSkips=(self.networkMetrics.hiddenLootSkips or 0)+1
+        return
+    end
+    lootConfig=lootConfig or self:LootConfiguration()
     local rows={}
     local cfg=self:WarningSettings()
     local attention,completedAssignments=0,0
     for _, entry in ipairs(s.trackedLoot or {}) do
         if self:IsLeader() or self:IsMaster() or entry.holder==self.me then
             if self:IsCompletedUtilityAssignment(entry) then completedAssignments=completedAssignments+1
-            else
+            elseif self:LootEntryVisible(entry,lootConfig) then
                 local item=entry.item and self:ItemByID(entry.item)
                 local remaining=self:TradeRemaining(entry)
                 local priority,action=self:LootQueueStatus(entry,item,remaining,cfg.early)
@@ -241,7 +255,7 @@ function A:RenderLootWindows()
     local capacity=(#s.items>=35 or #(s.trackedLoot or {})>=70) and (" | Active capacity: "..#s.items.."/40 items, "..#(s.trackedLoot or {}).."/80 copies (archive confirmed deliveries)") or ""
     panel.summary:SetText((self.demo and (self:TestLabel().." | ") or "").."Needs attention: "..attention..
         " | Tracked: "..#rows..(completedAssignments>0 and (" | "..completedAssignments.." automatic deliveries in History") or "")..
-        capacity.." | "..(s.archivedCount or 0).." archived")
+        capacity.." | "..(s.archivedCount or 0).." archived"..(self.archiveBlockedReason and " | Archive needs review" or ""))
     if self.demo then panel.empty:SetText("No simulated loot.\nRun Settings > Advanced > Loot Council Test to prepare a fresh Forever loot set.") end
     for i,row in ipairs(panel.rows) do
         local work=rows[i]
@@ -253,14 +267,20 @@ function A:RenderLootWindows()
             local awarded=item and item.status=="awarded" and item.winner
             local pending=awarded and entry.delivery~="delivered"
             local level=pending and self:TradeWarningLevel(entry)
-            row.icon:SetTexture(self:ItemIcon(entry)); row.caption:SetText(entry.link)
-            if level=="urgent" then row.caption:SetTextColor(1,0.3,0.2)
-            elseif level=="early" then row.caption:SetTextColor(1,0.7,0.2)
-            else row.caption:SetTextColor(1,1,1) end
+            local labelKey=entry.link..":"..tostring(entry.quality)..":"..tostring(self.itemPaintGeneration)
+            if row.lootLabelKey~=labelKey then
+                row.icon:SetTexture(self:ItemIcon(entry))
+                local name,r,g,b=self:CollectedLootLabel(entry);row.caption:SetText(name);row.caption:SetTextColor(r,g,b)
+                row.lootLabelKey=labelKey
+            end
             local suggestion=self:IsMaster() and self:LootSuggestion(entry)
             row.detail:SetText(suggestion and ("Suggested by "..suggestion.first) or entry.nativeReceipt and ("Master Loot record • Quantity "..(entry.quantity or 1)) or entry.manual and "Manual item - holder and timer unverified" or self.demo and (not entry.item and "Simulated loot - queue to open responses" or "Simulated loot - Manage tests delivery") or (self.selectedTracked==entry.id and "Selected" or ""))
             local holder,status,color=self:LootHolderInfo(entry.holder)
-            row.holder:SetText(self:FitTimerItemName(holder,row.holderMeasure,row.holder:GetWidth()))
+            local holderKey=holder..":"..row.holder:GetWidth()
+            if row.lootHolderKey~=holderKey then
+                row.holder:SetText(self:FitTimerItemName(holder,row.holderMeasure,row.holder:GetWidth()))
+                row.lootHolderKey=holderKey
+            end
             row.holder:SetTextColor(color and color.r or 1,color and color.g or 1,color and color.b or 1)
             row.holderStatus:SetText(status or "")
             row.holderStatus:SetTextColor(1,0.7,0.3)
@@ -474,19 +494,20 @@ function A:ClampLootTimerScroll(reset,offset)
 end
 
 function A:ShowLootTimers()
-    self:BuildUI();self:RenderLootTimers();self.ui.lootTimers.window:Show()
+    if self:BuildUI()==false then return end
+    self.ui.lootTimers.window:Show();self:RenderLootTimers()
 end
 
 function A:RenderLootTimers()
     local p=self.ui and self.ui.lootTimers
-    if not p then return end
+    if not p or not self:WindowBodyVisible(p.window) then return end
     p.openLoot:SetShown(self:CanViewLoot())
     local sid=self.state and self.state.id
     local reset=p.sid~=sid
     p.sid=sid
-    local rows={}
+    local rows,lootConfig={},self:LootConfiguration()
     for _,entry in ipairs(self.state and self.state.trackedLoot or {}) do
-        if entry.delivery~="delivered" then
+        if entry.delivery~="delivered" and not entry.routePolicy and self:LootEntryVisible(entry,lootConfig) then
             local remaining,label=self:TradeRemaining(entry)
             rows[#rows+1]={entry=entry,remaining=remaining,label=label}
         end
@@ -515,9 +536,11 @@ function A:RenderLootTimers()
                 row:GetScript("OnEnter")(row)
             end
             row.icon:SetTexture(self:ItemIcon(entry))
-            local key=entry.link..":"..row.caption:GetWidth()
+            local key=entry.link..":"..tostring(entry.quality)..":"..row.caption:GetWidth()
             if row.captionKey~=key then
-                row.caption:SetText(self:FitTimerItemName(entry.link,row.measure,row.caption:GetWidth()))
+                local name,r,g,b=self:CollectedLootLabel(entry)
+                row.caption:SetText(self:FitTimerItemName(name,row.measure,row.caption:GetWidth()))
+                row.caption:SetTextColor(r,g,b)
                 row.captionKey=key
             end
             local remaining,label=timer.remaining,timer.label
@@ -554,7 +577,7 @@ function A:ShowLootManagement()
     self:BuildUI()
     local entry=self.state.trackedLoot and self:TrackedByID(self.selectedTracked or 0)
     if not entry then self:Print("Select an item in Loot first.");return end
-    self:RenderLootWindows()
     local panel=self.ui.lootPanels.timer
     panel.manage:Show();self:FocusWindow(panel.manage);panel.window:Hide()
+    self:RenderLootWindows()
 end

@@ -192,7 +192,7 @@ function S:ValidSnapshot(s)
     return true
 end
 local originalPacket=A.Packet
-function A:Packet(sender,p)
+function A:Packet(sender,p,...)
     if type(p)=="table" and p.kind==KIND then
         if p.protocol~=A.protocol or not self.roster[sender] then return end
         if p.action=="snapshot" and sender==self.leader and sender~=self.me then
@@ -214,7 +214,7 @@ function A:Packet(sender,p)
         end
         return
     end
-    return originalPacket(self,sender,p)
+    return originalPacket(self,sender,p,...)
 end
 function S:ParseItems(text)
     local ids={}

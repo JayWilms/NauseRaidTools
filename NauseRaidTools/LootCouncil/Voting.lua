@@ -245,7 +245,7 @@ function A:TickCouncilVotes()
 end
 
 function A:VoteForCandidate()
-    local item = self.state and self:ItemByID(self.selectedItem or 1)
+    local item = self.state and self:ItemByID(self.selectedItem)
     local target = self.selectedCandidate
     local revision = self:CandidateResponseRevision(item,target)
     if not revision or item.voting ~= "open" or not self:IsCouncil() then return end
@@ -271,7 +271,7 @@ function A:VoteForCandidate()
 end
 
 function A:ToggleDraft()
-    local item = self.state and self:ItemByID(self.selectedItem or 1)
+    local item = self.state and self:ItemByID(self.selectedItem)
     if not item or item.voting ~= "open" or not self:IsCouncil() then return end
     local target = self.selectedCandidate
     local revision = self:CandidateResponseRevision(item,target)
@@ -295,7 +295,7 @@ function A:ToggleDraft()
 end
 
 function A:SubmitDraft(abstain, withdraw)
-    local item = self.state and self:ItemByID(self.selectedItem or 1)
+    local item = self.state and self:ItemByID(self.selectedItem)
     if not item then return end
     local draft = self:VotingDraft(item)
     local choices = withdraw and {} or self.Copy(draft.choices)
@@ -311,7 +311,7 @@ function A:UpdateVotingRule(key, value)
 end
 
 function A:CycleVotingCandidate(direction)
-    local item = self.state and self:ItemByID(self.selectedItem or 1)
+    local item = self.state and self:ItemByID(self.selectedItem)
     if not item then return end
     local names = {}
     for name in pairs(self.roster) do

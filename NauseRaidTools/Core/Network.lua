@@ -50,7 +50,8 @@ local unpack = unpack or table.unpack
 
 function A:ResetTestTransport()
     queue,incoming,completed={},{},{}
-    self.publicBaseline=nil
+    self.publicBaseline,self.publicBaselineRev,self.recentBaselines=nil,nil,nil
+    self.resumeCache,self.resumeToken,self.resumeAttempted=nil,nil,nil
 end
 
 -- Length-prefixed values; no executable deserialization and no external libraries.
@@ -169,7 +170,8 @@ function A:NetworkMessagePriority(packet,options)
     if kind=="recoveryState" then return -1 end
     local op=packet.kind=="request" and packet.data and packet.data.op
     if op=="equipmentSnapshot" then return 3 end
-    if op=="lootReport" or op=="tradeActivity" then return 2.5 end
+    if op=="lootReport" then return options and options.urgentLoot and 1.5 or 2.5 end
+    if op=="tradeActivity" then return 2.5 end
     if packet.kind=="sync" then return 2 end
     if op=="tradeReceipt" then return .5 end
     if packet.kind=="request" and packet.data and (packet.data.op=="respond" or packet.data.op=="queueLoot" or packet.data.op=="responsePopupReady" or packet.data.op=="setVote" or packet.data.op=="reopenPending") then return 0 end
@@ -177,7 +179,7 @@ function A:NetworkMessagePriority(packet,options)
     if options and options.release then return .25 end
     if options and options.liveResponse then return .75 end
     if options and options.liveVoteView then return 1 end
-    return (packet.kind=="request" or packet.kind=="error" or packet.kind=="ack" or packet.kind=="sync") and 1
+    return (packet.kind=="request" or packet.kind=="error" or packet.kind=="ack" or packet.kind=="sync" or packet.kind=="syncCurrent") and 1
         or ((packet.kind=="stateDelta" or packet.kind=="lootDelta" or packet.kind=="view" or packet.kind=="privateVoting" or packet.kind=="privateVotingBatch") and 2 or 3)
 end
 
@@ -190,6 +192,14 @@ function A:Send(packet,target,options)
     local priority=self:NetworkMessagePriority(packet,options)
     local key=options.key or ((packet.kind=="privateVoting" and ("private:"..target..":"..packet.data.item))
         or (packet.kind=="view" and packet.full and ("snapshot:"..tostring(target))))
+    local data=packet.kind=="request" and packet.data
+    if data and (data.op=="tradeReceipt" or data.op=="corpseNativeReceipt") and type(data.token)=="string" then
+        -- The same immutable receipt is retried until authoritative acknowledgement.
+        -- Never put another copy behind an unsent or partially sent request.
+        local stamp=self.Encode({data.sid,data.op,data.token,data.guid or false,target or false})
+        for _,batch in ipairs(queue) do if batch.deliveryStamp==stamp then return true end end
+        options.deliveryStamp=stamp
+    end
     local previous
     -- Repeated recovery requests for the same assignment ticket and exact
     -- board revision must not start another multi-fragment copy mid-send.
@@ -294,8 +304,20 @@ function A:Send(packet,target,options)
     batch.baseState=batch.baseState or options.baseState
     batch.baseRev=batch.baseRev or packet.baseRev
     batch.kind,batch.op=packet.kind,(packet.data and packet.data.op) or (packet.kind=="historySync" and packet.op)
+    batch.requestSID=packet.kind=="request" and packet.data and packet.data.sid or nil
+    -- Loot-report sequence numbers are strictly ordered by the host. A new
+    -- pickup can promote earlier status reports, but must never overtake them.
+    if batch.op=="lootReport" and batch.requestSID then
+        for _,pending in ipairs(queue) do
+            if pending.op=="lootReport" and pending.requestSID==batch.requestSID and pending.target==target then
+                if options.urgentLoot then pending.priority=math.min(pending.priority,priority) end
+                batch.priority=math.max(batch.priority,pending.priority)
+            end
+        end
+    end
     batch.historyToken=packet.kind=="historySync" and packet.token or nil
     batch.assignmentStamp=assignmentStamp
+    batch.deliveryStamp=options.deliveryStamp
     if options.recoveryTrack then
         batch.recoveryTrack=options.recoveryTrack
         batch.recoveryTrack.progressAt=self.Client:Uptime()
@@ -371,6 +393,13 @@ function A:PumpSender()
             self:ClearPendingPersonalResponse(queue[i].responseRequest)
             table.remove(queue,i);self:Print("Response not sent: communications are paused in combat. Ask the master looter to reopen responses after combat.")
         end end
+    end
+    -- A queued background request for a previous transport ID cannot update
+    -- the current session. Discard it rather than burn bandwidth on rejection.
+    for i=#queue,1,-1 do
+        local b=queue[i]
+        if (b.op=="lootReport" or b.op=="equipmentSnapshot" or b.op=="tradeActivity" or b.op=="tradeReceipt" or b.op=="corpseNativeReceipt") and b.requestSID
+            and (not self.state or b.requestSID~=self.state.id) then table.remove(queue,i) end
     end
     local now=A.Client:Uptime()
     if tokenTime then sendTokens=math.min(8,sendTokens+math.max(0,now-tokenTime)*refillRate) end
@@ -475,26 +504,101 @@ end
 function A:RequestSync()
     if self.RetryRecovery and self:RetryRecovery() then return end
     if self.LocateRecoveryHost then self:LocateRecoveryHost() end
-    if self:IsSoloTest() or self:IsLeader() or not self.leader then return end
+    if self:IsSoloTest() or self:IsLeader() or not self.leader or self.responseWorldLoading then return end
     if self.lastSync and A.Client:Uptime() - self.lastSync < 10 then return end
-    self.lastSync = A.Client:Uptime()
+    local now=A.Client:Uptime()
+    local cached
+    -- Try the saved revision once. An older host or an interrupted reply
+    -- falls back to the normal full snapshot on the next sync.
+    if not self.state and not self.resumeAttempted and self.LoadPeerResumeCache then
+        cached=self:LoadPeerResumeCache()
+    end
+    local base=self.state or (cached and cached.state)
     local needPrivate = {}
+    -- For a cold cache ask for private voting separately in a later probe;
+    -- the host sends all authorised private views after a cache handshake.
     if self.state and (self:IsCouncil() or self:IsMaster()) then
         for _, item in ipairs(self.state.items) do
             local v = self.privateVoting and self.privateVoting[item.id]
             if item.voting ~= "idle" and (not v or v.sid ~= self.state.id or v.round ~= item.round or v.ballotVersion ~= item.ballotVersion) then needPrivate[item.id] = true end
         end
     end
-    self:Send({kind = "sync", rev = self.rev, sid = self.state and self.state.id, needPrivate = needPrivate}, self.leader)
+    local token=cached and (bootNonce..":"..tostring(now))
+    local sent=self:Send({kind="sync",rev=cached and cached.rev or (self.state and self.rev or 0),sid=base and base.id,
+        needPrivate=needPrivate,catchup=true,resumeToken=token},self.leader)
+    if sent then
+        self.lastSync=now
+        self.resumeCache,self.resumeToken=cached,token
+        if cached then self.resumeAttempted=true end
+    end
+end
+
+function A:RememberPublicBaseline(state,rev)
+    local recent=self.recentBaselines or {}
+    if not state or not self.publicBaseline or self.publicBaseline.id~=state.id then recent={} end
+    if state and self.publicBaseline and self.publicBaseline.id==state.id and self.publicBaselineRev~=rev then
+        recent[#recent+1]={state=self.publicBaseline,rev=self.publicBaselineRev}
+        if #recent>4 then table.remove(recent,1) end
+    end
+    self.recentBaselines=recent
+    self.publicBaseline,self.publicBaselineRev=state,rev
+end
+
+function A:SendCatchup(sender,packet)
+    local current=self.publicBaseline
+    if not self.state or not current or current.id~=self.state.id or self.publicBaselineRev~=self.rev
+        or packet.sid~=current.id or packet.catchup~=true or type(packet.rev)~="number" then return false end
+    local token=packet.resumeToken
+    if token~=nil and (type(token)~="string" or #token>80) then return false end
+    if packet.rev==self.rev and token then
+        return self:Send({kind="syncCurrent",sid=current.id,rev=self.rev,resumeToken=token},sender,{key="resume:"..sender})
+    end
+    for _,prior in ipairs(self.recentBaselines or {}) do
+        if prior.rev==packet.rev and prior.state.id==current.id then
+            local edits,templates,releases=self:CompactStateChanges(self:StateChanges(prior.state,current),prior.state)
+            local delta={kind="stateDelta",sid=current.id,baseRev=prior.rev,rev=self.rev,edits=edits,
+                templates=templates,releases=releases,resumeToken=token}
+            -- Avoid a giant targeted delta when a normal snapshot is cheaper.
+            if #self.Encode(delta)>=#self.Encode(current) then return false end
+            return self:Send(delta,sender,{key="catchup:"..sender})
+        end
+    end
+    return false
+end
+
+function A:ResumeBaseline(sender,packet,channel)
+    local c=self.resumeCache
+    if channel~="WHISPER" or self.state or self.recoveryPending or self.locatedRecovery or not self.Client:InRaid()
+        or not c or sender~=self.leader or c.state.leader~=sender or c.state.id~=packet.sid
+        or not self.resumeToken or packet.resumeToken~=self.resumeToken then return end
+    return c
+end
+
+function A:AcceptResumedPublic(state,rev)
+    self.state,self.rev=state,rev
+    self.resumeCache,self.resumeToken,self.resumeAttempted=nil,nil,nil
+    self.privateVoting={}
+    if self.recoveryLocate and self.CancelRecoveryTransport then self:CancelRecoveryTransport(self.recoveryLocate.track) end
+    self.recoveryLocate=nil
+    self.responsePopupDeferred,self.scanLootSoon=true,true
+    for _,item in ipairs(state.items) do self:Record(item) end
+    self:Changed()
 end
 
 -- Public views contain no ballot identities or candidate totals.
-function A:PublicItem(item, slim)
-    local result = self.Copy(item)
-    result.ballots, result.votes, result.closedResults, result.ballotInvalidations = nil, nil, nil, nil
-    result.progress = select(3, self:BallotTotals(item))
-    if slim then result.link, result.responses = nil, nil end
-    return result
+function A:PublicItem(item, slim, prior)
+    local result={}
+    local same=type(prior)=="table"
+    for key,value in pairs(item) do
+        if key~="ballots" and key~="votes" and key~="closedResults" and key~="ballotInvalidations" and (not slim or (key~="link" and key~="responses")) then
+            result[key]=self:SharedSnapshot(value,prior and prior[key])
+            if same and result[key]~=prior[key] then same=false end
+        end
+    end
+    result.progress=self:SharedSnapshot(select(3,self:BallotTotals(item)),prior and prior.progress)
+    if same and result.progress~=prior.progress then same=false end
+    if same then for key in pairs(prior) do if result[key]==nil then same=false;break end end end
+    return same and prior or result
 end
 
 function A:SendPrivate(target,itemID,liveVoteView)
@@ -514,8 +618,12 @@ end
 
 function A:SendView(target, full, itemID, slim,options)
     local projected = false
-    if self.state then
-        projected = self.Copy(self.state)
+    if self.state and full and not slim then
+        projected=self:PublicState(self.publicBaseline)
+    elseif self.state then
+        projected = {}
+        for key,value in pairs(self.state) do if key~="items" then projected[key]=self.Copy(value) end end
+        projected.equipmentSnapshots=projected.equipmentSnapshots or {}
         projected.items = {}
         for _, item in ipairs(self.state.items) do
             if full then projected.items[#projected.items+1]=self:PublicItem(item,slim)
@@ -538,15 +646,17 @@ function A:SendView(target, full, itemID, slim,options)
         -- start from it; do not send obsolete unsent edits alongside recovery.
         for i=#queue,1,-1 do
             local batch=queue[i]
-            if batch.index==1 and (batch.kind=="stateDelta" or batch.kind=="lootDelta") and batch.rev and batch.rev<=self.rev then table.remove(queue,i) end
+            if not batch.target and batch.index==1 and (batch.kind=="stateDelta" or batch.kind=="lootDelta") and batch.rev and batch.rev<=self.rev then table.remove(queue,i) end
         end
-        self.publicBaseline=self:PublicState()
+        self:RememberPublicBaseline(not slim and projected or self:PublicState(),self.rev)
     end
     if target then self:SendPrivate(target, full and nil or itemID) end
+    return sent
 end
 
 function A:Publish(p,options)
     if self:IsSoloTest() or self.preparingGroupTest then return end
+    local priorRoster=self.publishedRoster
     self.publishedRoster = self:RosterKey()
     -- Publish the authoritative membership once per roster change. Never
     -- reconstruct membership from a raider's possibly different local roster.
@@ -554,22 +664,36 @@ function A:Publish(p,options)
         local members={}
         for name in pairs(self.roster) do members[name]=true end
         self.state.releaseRoster=members
+        -- Capability is scoped to this transport ID: older recovered hosts
+        -- create a different ID and will automatically receive legacy reports.
+        self.state.compactLootReports=self.state.id
     end
     if self.ChooseRecoveryBackup then self:ChooseRecoveryBackup() end
-    local current=self:PublicState()
     if not p then
-        self:SendView(nil,true,nil,nil,options);self.publicBaseline=current
+        self:SendView(nil,true,nil,nil,options)
         if self.state then for target in pairs(self.roster) do if target~=self.me then self:SendPrivate(target) end end end
         return
     end
+    -- These reducers do not mutate any item or ballot. Reuse the full
+    -- immutable public item list only with a contiguous, same-roster baseline.
+    local oldPublic=self.publicBaseline
+    local reuseItems=self.state and oldPublic and oldPublic.id==self.state.id and self.publicBaselineRev==self.rev-1
+        and priorRoster==self.publishedRoster
+        and (p.op=="tradeActivity" or p.op=="equipmentSnapshot" or p.op=="responsePopupReady"
+            or (p.op=="lootReport" and p.urgentLootChange==false))
+    local current=self:PublicState(oldPublic,reuseItems)
+    if reuseItems then
+        self.networkMetrics=self.networkMetrics or {}
+        self.networkMetrics.publicItemProjectionSkips=(self.networkMetrics.publicItemProjectionSkips or 0)+1
+    end
     if p and (p.op=="tradeActivity" or p.op=="lootReport" or p.op=="responsePopupReady" or p.op=="equipmentSnapshot") then
         local old=self.publicBaseline
-        if old and current and current.id==old.id then
-            self:Send({kind="lootDelta",sid=current.id,baseRev=self.rev-1,rev=self.rev,
+        if old and current and current.id==old.id and self.publicBaselineRev==self.rev-1 then
+            local sent=self:Send({kind="lootDelta",sid=current.id,baseRev=self.rev-1,rev=self.rev,
                 edits=self:StateChanges(old,current)},nil,
-                {key="delta:"..current.id,baseState=old,nextState=current})
+                {key="delta:"..current.id,baseState=old,nextState=current,liveResponse=p.op=="lootReport" and p.urgentLootChange==true})
+            if sent then self:RememberPublicBaseline(current,self.rev) end
         else self:SendView(nil,true) end
-        self.publicBaseline=current
         return
     end
     local corpseAction=type(p.op)=="string" and p.op:match("^corpse")~=nil
@@ -590,13 +714,13 @@ function A:Publish(p,options)
         or p.op=="overrideResponse" or p.op=="classAutoPass" or p.op=="close" or p.op=="expireResponses"
         or p.op=="setVote" or p.op=="vote" or p.op=="abstain" or p.op=="award" or p.op=="correctAward"
         or p.op=="tradeReceipt" or p.op=="confirmDelivery" or p.op=="openVoting" or p.op=="closeVoting" or p.op=="resetVoting"
-    if current and old and current.id==old.id then
-        self:Send({kind="stateDelta",sid=current.id,baseRev=self.rev-1,rev=self.rev,edits=self:StateChanges(old,current)},nil,
+    if current and old and current.id==old.id and self.publicBaselineRev==self.rev-1 then
+        local sent=self:Send({kind="stateDelta",sid=current.id,baseRev=self.rev-1,rev=self.rev,edits=self:StateChanges(old,current)},nil,
             {key="delta:"..current.id,baseState=old,nextState=current,liveResponse=livePublic,release=releasing})
+        if sent then self:RememberPublicBaseline(current,self.rev) end
     else
         self:SendView(nil,true,nil,nil,livePublic and {liveResponse=true,release=releasing} or nil)
     end
-    self.publicBaseline=current
     -- An ordinary response is public data. Private ballots only need a new
     -- view if it invalidated a vote or changed its version. Keep the full
     -- sync path for role changes, awards, joins and recovery.
@@ -616,7 +740,7 @@ function A:Publish(p,options)
         end
     end
     -- These operations never change private ballots.
-    local delivery=p.op=="tradeReceipt" or p.op=="confirmDelivery" or p.op=="reopenDelivery" or p.op=="lootHolder"
+    local delivery=p.op=="tradeReceipt" or p.op=="confirmDelivery" or p.op=="reopenDelivery" or p.op=="lootHolder" or p.op=="archiveCompleted" or p.op=="autoArchiveCompleted" or p.op=="archiveSetting"
     if self.state and not corpseAction and not delivery and p.op~="suggestLoot" and p.op~="dismissLootSuggestion" then
         local live=livePublic
         for target in pairs(self.roster) do
@@ -651,7 +775,7 @@ end
 
 function A:QuietBackgroundRejection(p,why)
     local op=type(p)=="table" and p.op
-    if op=="responsePopupReady" or op=="equipmentSnapshot" then return true end
+    if op=="responsePopupReady" or op=="equipmentSnapshot" or op=="autoArchiveCompleted" then return true end
     local key
     if type(op)=="string" and op:match("^corpse") and why=="Corpse assignment is stale or unavailable." then key="staleCorpseRequests"
     elseif op=="tradeActivity" and why=="No pending award for this trade partner." then key="irrelevantTradeReports" end
@@ -708,7 +832,12 @@ function A:HostRequest(sender, p)
         self.networkMetrics.duplicateCorpseRequests=(self.networkMetrics.duplicateCorpseRequests or 0)+1
         return true
     end
-    if unchanged==true and (p.op=="suggestLoot" or p.op=="dismissLootSuggestion" or p.op=="responsePopupReady" or p.op=="equipmentSnapshot" or p.op=="overrideResponse") then return true end
+    if unchanged==true and p.op=="lootReport" then
+        self.networkMetrics=self.networkMetrics or {}
+        self.networkMetrics.noChangeLootReports=(self.networkMetrics.noChangeLootReports or 0)+1
+        return true
+    end
+    if unchanged==true and (p.op=="autoArchiveCompleted" or p.op=="archiveCompleted" or p.op=="suggestLoot" or p.op=="dismissLootSuggestion" or p.op=="responsePopupReady" or p.op=="equipmentSnapshot" or p.op=="overrideResponse" or p.op=="tradeReceipt") then return true end
     self.rev = self.rev + 1
     if self.state and (self.raidSetupOperations[p.op] or p.op=="profile") and not self.demo then self:RememberRaidSettings(self.state) end
     if p.op=="start" or p.op=="council" or p.op=="profile" or p.op=="master" or p.op=="syncMaster" then
@@ -719,7 +848,19 @@ function A:HostRequest(sender, p)
         if self.EndRecovery then self:EndRecovery() end
         self:ClearCheckpoint()
     end
-    if self.state then for _, item in ipairs(self.state.items) do self:Record(item) end end
+    if self.state then
+        if p.op=="lootReport" then
+            if p.urgentLootChange then
+            for _,sample in ipairs(p.entries or {}) do
+                local entry=self:TrackedByGUID(sample.guid)
+                local item=entry and entry.item and self:ItemByID(entry.item)
+                if item and item.winner then self:Record(item) end
+            end
+            end
+        elseif p.op~="tradeActivity" and p.op~="responsePopupReady" and p.op~="equipmentSnapshot" and p.op~="archiveCompleted" and p.op~="autoArchiveCompleted" then
+            for _,item in ipairs(self.state.items) do self:Record(item) end
+        end
+    end
     if p.op=="respond" and sender~=self.me then
         local item=self:ItemByID(p.item);local response=item.responses[sender]
         self:QueuePersonalReceipt(sender,item,response,responseRequest)
@@ -732,7 +873,7 @@ function A:HostRequest(sender, p)
     -- Publish while the shared-test context is still active, then clear it
     -- before rendering so the test controls immediately show their idle state.
     if p.op=="end" and self.groupTest then self.demo,self.groupTest=nil,nil end
-    self:Changed()
+    self:Changed(p.op=="lootReport" or p.op=="tradeActivity" or p.op=="responsePopupReady" or p.op=="equipmentSnapshot" or p.op=="autoArchiveCompleted")
     if p.op=="queueLoot" and sender~=self.me then self:Send({kind="ack",op=p.op,rev=self.rev,count=p.entries and #p.entries or 1},sender) end
     return true
 end
@@ -773,13 +914,18 @@ function A:Packet(sender, packet, channel)
         self.syncLimits = self.syncLimits or {}
         if self.syncLimits[sender] and A.Client:Uptime() - self.syncLimits[sender] < 10 then return end
         self.syncLimits[sender] = A.Client:Uptime()
+        if (packet.resumeToken or not self.state or type(packet.rev)~="number"
+            or not self:PublicDeliveryPending(self.state.id,packet.rev)) and self:SendCatchup(sender,packet) then
+            if packet.resumeToken then self:SendPrivate(sender) else self:SendRequestedPrivate(sender,packet) end
+            return
+        end
         if packet.rev == self.rev and packet.sid == (self.state and self.state.id) then
             if self.state then self:SendRequestedPrivate(sender,packet) end
             return
         end
         -- The queued delivery will advance this client already. Replacing it
         -- with another full snapshot on every probe creates a recovery storm.
-        if self.state and (packet.sid==nil or packet.sid==self.state.id) and type(packet.rev)=="number"
+        if not packet.resumeToken and self.state and (packet.sid==nil or packet.sid==self.state.id) and type(packet.rev)=="number"
             and self:PublicDeliveryPending(self.state.id,packet.rev) then
             self:SendRequestedPrivate(sender,packet);return
         end
@@ -787,7 +933,7 @@ function A:Packet(sender, packet, channel)
         -- a raid snapshot instead of queueing the same large view per whisper.
         -- Private ballots still travel only to the authorised requester.
         self:SendView(nil, true)
-        self:SendRequestedPrivate(sender,packet)
+        if packet.resumeToken then self:SendPrivate(sender) else self:SendRequestedPrivate(sender,packet) end
     elseif sender~=self.me and (sender==self.leader or (recoveryView and packet.kind=="view")) then
         if self.recoveryPending and self.state and sender~=self.state.leader and packet.kind~="view" then return end
         if packet.kind=="ack" and packet.op=="responseBatch" then
@@ -799,16 +945,27 @@ function A:Packet(sender, packet, channel)
             self:AcceptPersonalReceipt(packet.data)
         elseif packet.kind=="ack" and packet.op=="queueLoot" then
             self:Print("Queue accepted for "..tostring(packet.count).." item(s). Awaiting session update.")
+        elseif packet.kind=="syncCurrent" then
+            local c=self:ResumeBaseline(sender,packet,channel)
+            if c and packet.rev==c.rev then self:AcceptResumedPublic(self.Copy(c.state),c.rev) end
         elseif packet.kind=="stateDelta" or (packet.kind=="lootDelta" and packet.edits~=nil) then
             if type(packet.sid)~="string" or type(packet.rev)~="number" or type(packet.baseRev)~="number" or type(packet.edits)~="table" then return end
-            if not self.state or packet.sid~=self.state.id then self:RequestSync();return end
-            if packet.rev<=self.rev then return end
-            if self.rev~=packet.baseRev then self:RequestSync();return end
-            local updated=self:ApplyStateChanges(self.state,packet.edits,packet.templates,packet.releases)
-            if not updated or updated.id~=self.state.id or updated.leader~=self.leader or updated.groupTest~=self.state.groupTest then self:RequestSync();return end
+            local cached=self:ResumeBaseline(sender,packet,channel)
+            local base=self.state or (cached and cached.state)
+            local revision=self.state and self.rev or (cached and cached.rev)
+            if not base or packet.sid~=base.id then self:RequestSync();return end
+            if packet.rev<=revision then return end
+            if revision~=packet.baseRev then self:RequestSync();return end
+            local updated=self:ApplyStateChanges(base,packet.edits,packet.templates,packet.releases,not cached and self.state~=nil)
+            if not updated or updated.id~=base.id or updated.leader~=self.leader or updated.groupTest~=base.groupTest then self:RequestSync();return end
+            if cached then self:AcceptResumedPublic(updated,packet.rev);return end
             self.state,self.rev=updated,packet.rev
-            for _,item in ipairs(updated.items) do self:Record(item) end
-            self:Changed()
+            local awardChanges=false
+            for _,edit in ipairs(packet.edits) do
+                if edit.path[1]=="items" then awardChanges=true;break end
+            end
+            if awardChanges then for _,item in ipairs(updated.items) do if item.winner then self:Record(item) end end end
+            self:Changed(true)
         elseif packet.kind == "lootDelta" then
             if not self.state or packet.sid ~= self.state.id or type(packet.rev) ~= "number" or type(packet.entries) ~= "table" then return end
             if packet.rev <= self.rev then return end
@@ -825,7 +982,7 @@ function A:Packet(sender, packet, channel)
                 self.state.tradeActivity[packet.activity.holder] = packet.activity.value
             end
             self.rev = packet.rev
-            self:Changed()
+            self:Changed(true)
         elseif packet.kind == "error" and type(packet.message) == "string" then
             if not packet.voteRequest then self.pendingVotingAdvance=nil end
             if self:FailCouncilVote(packet.voteRequest) and self.Render then self:Render() end
@@ -898,6 +1055,8 @@ function A:Packet(sender, packet, channel)
                 self:EndRecovery()
                 if not s or not self.state or s.id~=self.state.id then self:ResetTestTransport() end
             end
+            self.resumeCache,self.resumeToken,self.resumeAttempted=nil,nil,nil
+            if not s and self.ClearPeerSession then self:ClearPeerSession() end
             self.state, self.rev = s or nil, packet.rev
             self.leader = s and s.leader or (self.gameLeader==nil and self.leader or self.gameLeader) or nil
             if self.recoveryLocate then self:CancelRecoveryTransport(self.recoveryLocate.track) end
@@ -993,6 +1152,7 @@ frame:RegisterEvent("GROUP_ROSTER_UPDATE")
 pcall(frame.RegisterEvent,frame,"PARTY_LEADER_CHANGED")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("PLAYER_LEAVING_WORLD")
+frame:RegisterEvent("PLAYER_LOGOUT")
 frame:RegisterEvent("CHAT_MSG_ADDON")
 frame:RegisterEvent("CHAT_MSG_SYSTEM")
 pcall(frame.RegisterEvent, frame, "UNIT_CONNECTION")
@@ -1001,7 +1161,7 @@ pcall(frame.RegisterEvent, frame, "BAG_UPDATE_DELAYED")
 pcall(frame.RegisterEvent, frame, "CHAT_MSG_LOOT")
 pcall(frame.RegisterEvent, frame, "ITEM_DATA_LOAD_RESULT")
 pcall(frame.RegisterEvent, frame, "GET_ITEM_INFO_RECEIVED")
-for _,event in ipairs({"LOOT_OPENED","LOOT_READY","LOOT_CLOSED","LOOT_SLOT_CLEARED"}) do pcall(frame.RegisterEvent,frame,event) end
+for _,event in ipairs({"LOOT_OPENED","LOOT_READY","LOOT_CLOSED","LOOT_SLOT_CLEARED","OPEN_MASTER_LOOT_LIST"}) do pcall(frame.RegisterEvent,frame,event) end
 for _, event in ipairs({"TRADE_SHOW", "TRADE_CLOSED", "TRADE_REQUEST_CANCEL","TRADE_ACCEPT_UPDATE","TRADE_PLAYER_ITEM_CHANGED","TRADE_TARGET_ITEM_CHANGED","TRADE_MONEY_CHANGED","UI_INFO_MESSAGE","UI_ERROR_MESSAGE"}) do pcall(frame.RegisterEvent, frame, event) end
 frame:SetScript("OnEvent", function(_, event, ...)
     if A.DiagnosticEvent then A:DiagnosticEvent(event,(event=="UI_INFO_MESSAGE" or event=="UI_ERROR_MESSAGE") and (...) or nil) end
@@ -1029,7 +1189,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
     elseif event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then
         if A.ItemDataLoaded then A:ItemDataLoaded(...) end
     elseif event == "PARTY_LOOT_METHOD_CHANGED" then A:SyncGameMaster()
-    elseif event == "PLAYER_LEAVING_WORLD" then
+    elseif event == "PLAYER_LOGOUT" or event == "PLAYER_LEAVING_WORLD" then
+        if A.PersistSession then A:PersistSession() end
+        if A.PersistPeerSession then A:PersistPeerSession() end
         A.responseWorldLoading=true
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_LEADER_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
         if event=="PLAYER_ENTERING_WORLD" then
@@ -1079,13 +1241,19 @@ frame:SetScript("OnUpdate", function(_, dt)
         if A.TickTierGoals then A:TickTierGoals() end
         A:TickEquipmentSnapshot()
         A:NetworkQueueStats() -- retain transport metrics for Diagnostics only
-        if not A.nrtBuildingUI and A.ui and A.ui.main and A.ui.voting and (A.ui.main:IsShown() or A.ui.voting:IsShown()) then A:RenderVotingStatus() end
+        if not A.nrtBuildingUI and A.ui and A.ui.main and A.ui.voting and (A.ui.main:IsVisible() or A.ui.voting:IsVisible()) then
+            A:RenderVotingClock()
+        end
     end
     if elapsed >= 0.10 then
         elapsed = 0
         A:RefreshLoadedItemData()
         A:ServiceCorpseActions()
         A:PumpSender()
+        if A.backgroundRenderPending and not A.nrtBuildingUI then
+            A.backgroundRenderPending=nil
+            if A.Render then A:Render() end
+        end
     end
     if syncElapsed >= 30 then
         syncElapsed = 0

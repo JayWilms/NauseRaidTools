@@ -1,19 +1,5 @@
 local _,A=...
 
--- Recipe subclasses and their profession skill-line IDs. Books and
--- unrecognized subclasses have no safe profession filter.
-local recipeProfessions = {
-    [1] = 165, -- Leatherworking
-    [2] = 197, -- Tailoring
-    [3] = 202, -- Engineering
-    [4] = 164, -- Blacksmithing
-    [5] = 185, -- Cooking
-    [6] = 171, -- Alchemy
-    [7] = 129, -- First Aid
-    [8] = 333, -- Enchanting
-    [9] = 356, -- Fishing
-}
-
 local function knownProfessions(client, ok, ...)
     if not ok then return nil end
     local learned = {}
@@ -33,14 +19,14 @@ end
 
 function A:ResponseItems()
     local rows,hidden={},0
-    local professions
+    local professions,config=nil,self:LootConfiguration()
     for _,item in ipairs(self.state and self.state.items or {}) do
         -- Keep expired rounds for review while awaiting an award. Completed
         -- awards belong in Voting/History, not a later response prompt.
-        if not item.automaticAssignment and (item.status=="open" or item.status=="closed") then
+        if self:CouncilItemVisible(item,config) and (item.status=="open" or item.status=="closed") then
             local details = self:ItemDetails(item)
             local status, reason = self:ClassEligibility(item, nil, details)
-            local profession = details.classID == 9 and recipeProfessions[details.subclassID]
+            local _,profession = self:RecipeIdentity(item.link,details.classID,details.subclassID)
             if profession and professions == nil then
                 professions = knownProfessions(self.Client, self.Client:Call("GetProfessions")) or false
             end
@@ -383,6 +369,33 @@ function A:LayoutResponseCards()
     self:RefreshScrollChrome(scroll,range,offset)
 end
 
+-- Rebind live item references on every revision, but only rebuild card
+-- controls when the data visible to this raider actually changed.
+function A:RefreshResponseCards(rows,hidden)
+    local data={sid=self.state and self.state.id,hidden=hidden,selected=self.popupItem,
+        editing=self.responseEditKey,note=self.responseNoteKey,itemData=self.itemPaintGeneration,rows={}}
+    for i,row in ipairs(rows) do
+        local item=row.item
+        data.rows[i]={id=item.id,link=item.link,quality=item.quality,status=item.status,round=item.responseRound,
+            duration=item.responseDuration,deadline=item.responseDeadline,popup=item.responsePopup,
+            closeReason=item.responseCloseReason,eligible=row.status,reason=row.reason,
+            responding=self:CanRespondToItem(item),response=self:PersonalSelection(item),
+            sending=self:PendingPersonalResponse(item)~=nil,options=self:ResponseOptions(item)}
+    end
+    local snapshot=self:SharedSnapshot(data,self.responseCardPaint)
+    if snapshot==self.responseCardPaint and #self.ui.responseCards>=#rows then
+        for i,row in ipairs(rows) do self.ui.responseCards[i].item=row.item end
+        self.responseEligibilityKey=self:ResponseEligibilityKey(rows,hidden)
+        self:RenderResponseCardTimers()
+        self.networkMetrics=self.networkMetrics or {}
+        self.networkMetrics.responsePaintSkips=(self.networkMetrics.responsePaintSkips or 0)+1
+        return false
+    end
+    self:RenderResponseCards(rows,hidden)
+    self.responseCardPaint=snapshot
+    return true
+end
+
 function A:RenderResponseCards(rows,hidden)
     local u=self.ui
     local answered=0
@@ -403,7 +416,7 @@ function A:RenderResponseCards(rows,hidden)
         local actions=item.status=="open" and (not response or editing)
         card.item,card.reason,card.answered,card.actions=item,row.status=="Unknown" and (row.reason or "Awaiting item data"),response,actions
         card.icon:SetTexture(self:ItemIcon(item))
-        card.name:SetText(item.link)
+        local name,r,g,b=self:CollectedLootLabel(item);card.name:SetText(name);card.name:SetTextColor(r,g,b)
         card.facts:SetText(card.reason and ("Eligibility unknown: "..card.reason) or self:ItemSummary(item))
         local selected=item.id==self.popupItem
         self:StyleLootCard(card,selected)
@@ -466,6 +479,9 @@ end
 
 function A:TickResponseEligibility()
     if self.nrtBuildingUI or not self.ui or not self.ui.popup or not self.state then return end
+    local now=self.Client:Uptime()
+    if not self.responsePopupDeferred and now<(self.nextEligibilityPoll or 0) then return end
+    self.nextEligibilityPoll=now+2
     local rows,hidden=self:ResponseItems()
     if (self.responsePopupDeferred and self:CanDisplayResponsePopup())
         or self.responseEligibilityKey~=self:ResponseEligibilityKey(rows,hidden) then self:Render()

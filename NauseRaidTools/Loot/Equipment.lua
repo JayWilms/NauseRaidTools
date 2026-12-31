@@ -19,6 +19,7 @@ local names = {[1] = "Head", [2] = "Neck", [3] = "Shoulders", [4] = "Shirt", [5]
 
 function A:ComparisonSlots(item)
     local d = self:ItemDetails(item)
+    if item and self.RecipeIdentity and self:RecipeIdentity(item.link,d.classID,d.subclassID) then return end
     local slot = d.slot
     if not slotsByType[slot] and item and C_Item and type(C_Item.GetItemInfoInstant) == "function" then
         local ok, _, _, _, equip = pcall(C_Item.GetItemInfoInstant, item.link)
@@ -188,6 +189,7 @@ function A:TickEquipmentSnapshot()
     if not isLeader and not state.equipmentSnapshots then return end
     local now = self.Client:Uptime()
     if self.equipmentSnapshotSession == state.id and now < (self.nextEquipmentSnapshot or 0) then return end
+    if self.equipmentSnapshotSession~=state.id then self.pendingEquipmentReport=nil end
     self.equipmentSnapshotSession, self.nextEquipmentSnapshot = state.id, now + 5
 
     local reported = state.equipmentSnapshots and state.equipmentSnapshots[self.me]
@@ -226,9 +228,24 @@ function A:TickEquipmentSnapshot()
         tier = next(changedTier) and changedTier or nil, goals=next(changedGoals) and changedGoals or nil}
     if isLeader then
         self:HostRequest(self.me, data)
-    elseif self.leader and self:Send({kind = "request", data = data}, self.leader, {key = "equipmentSnapshot:" .. state.id}) then
-        -- Wait for the host's state update before retrying an unconfirmed batch.
-        self.nextEquipmentSnapshot = now + (more and 5 or 20)
+    elseif self.leader then
+        local pending=self.pendingEquipmentReport
+        if pending and pending.sid==state.id and self:SameEquipment(pending.data.slots,data.slots)
+            and self:SameEquipment(pending.data.tier,data.tier) and self:SameEquipment(pending.data.goals,data.goals) then
+            local status=self:RecoverySendStatus(pending.track)
+            if status=="queued" or (status=="sent" and now-pending.track.sentAt<30) then
+                self.networkMetrics=self.networkMetrics or {}
+                self.networkMetrics.equipmentReportDuplicates=(self.networkMetrics.equipmentReportDuplicates or 0)+1
+                return
+            end
+        end
+        local track={createdAt=now}
+        if self:Send({kind="request",data=data},self.leader,{key="equipmentSnapshot:"..state.id,recoveryTrack=track}) then
+            self.pendingEquipmentReport={sid=state.id,data=data,track=track}
+            -- Inspect locally every five seconds for real changes, but do not
+            -- resubmit identical unacknowledged batches while still queued.
+            self.nextEquipmentSnapshot=now+5
+        end
     end
 end
 

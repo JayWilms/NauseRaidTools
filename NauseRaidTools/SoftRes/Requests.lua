@@ -71,7 +71,7 @@ function S:Handle(sender,p)
     return ok,why
 end
 local packet=A.Packet
-function A:Packet(sender,p)
+function A:Packet(sender,p,...)
     if type(p)=="table" and p.kind==KIND and p.protocol==self.protocol and self.roster[sender] then
         if p.action=="request" and S:IsHost() then
             local d=p.data;local ok,why=S:Handle(sender,d)
@@ -95,7 +95,7 @@ function A:Packet(sender,p)
             S:Print(S.requestStatus);S:RenderBrowser();return
         end
     end
-    return packet(self,sender,p)
+    return packet(self,sender,p,...)
 end
 local render=S.RenderBrowser
 function S:RenderBrowser(...)

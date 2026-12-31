@@ -182,7 +182,7 @@ function S:NeedSync()
     self.nextRecovery=now+5;self:Send("sync",{},A.leader)
 end
 local packet=A.Packet
-function A:Packet(sender,p)
+function A:Packet(sender,p,...)
     if type(p)=="table" and p.kind==KIND and p.protocol==self.protocol and self.roster[sender] and sender==self.leader and sender~=self.me then
         local d=p.data
         if p.action=="snapshot" then
@@ -206,7 +206,7 @@ function A:Packet(sender,p)
             return
         end
     end
-    return packet(self,sender,p)
+    return packet(self,sender,p,...)
 end
 local ticker=CreateFrame("Frame");local elapsed=0
 ticker:SetScript("OnUpdate",function(_,dt)

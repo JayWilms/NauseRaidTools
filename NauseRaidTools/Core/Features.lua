@@ -67,7 +67,7 @@ function A:RaidSettings()
     return c
 end
 A.raidSetupOperations={responseDuration=true,responseOptions=true,master=true,council=true,
-    selfVotes=true,rules=true,warningSettings=true,announcementSetting=true,lootConfiguration=true,recoveryAssistant=true}
+    selfVotes=true,rules=true,warningSettings=true,archiveSetting=true,lootConfiguration=true,recoveryAssistant=true}
 local function sameProfileValue(a,b)
     if type(a)~=type(b) then return false end
     if type(a)~="table" then return a==b end
@@ -80,7 +80,7 @@ function A:ProfileConfiguration(c)
     return {master=c.masterFallback or setup.master or self.me,council=setup.council,selfVotes=setup.selfVotes,rules=setup.rules,
         responseOptions=self:CleanResponses(c.responseOptions) or self:DefaultResponses(),responseDuration=c.responseDuration or self.defaultResponseDuration,
         warningSettings=self:CleanWarningSettings(c.warningSettings) or self:DefaultWarningSettings(),
-        announcementSettings=c.announcementSettings or {tracked=false,responses=true,awards=true},
+        announcementSettings=self:AnnouncementSettings(),
         lootConfiguration=self:CleanLootConfiguration(c.lootConfiguration) or self:DefaultLootConfiguration(),recoveryAssistant=setup.recoveryAssistant or false}
 end
 function A:RaidProfileInfo()
@@ -89,6 +89,7 @@ function A:RaidProfileInfo()
         local name=self.state.raidProfileName
         if type(name)~="string" or #name>40 or name:find("[%c|]") then return "Custom setup",false end
         local baseline=self.state.raidProfileBaseline
+        if type(baseline)=="table" then baseline=self.Copy(baseline);baseline.announcementSettings=self:AnnouncementSettings() end
         return name,self.state.raidProfileModified==true or (type(baseline)=="table" and not sameProfileValue(self:ProfileConfiguration(self.state),baseline))
     end
     local name=NauseRaidToolsDB.raidSetup.profile
@@ -111,7 +112,7 @@ function A:RememberRaidSettings(settings,profile)
     d.responseOptions=self:CleanResponses(c.responseOptions) or self:DefaultResponses()
     d.responseDuration=c.responseDuration
     d.warningSettings=self:CleanWarningSettings(c.warningSettings) or self:DefaultWarningSettings()
-    if c.announcementSettings then d.announcementSettings=self.Copy(c.announcementSettings) end
+    d.announcementSettings=self:AnnouncementSettings()
     d.lootConfiguration=self:CleanLootConfiguration(c.lootConfiguration) or self:DefaultLootConfiguration()
     d.raidSetupRevision=(d.raidSetupRevision or 0)+1
 end
@@ -170,10 +171,10 @@ function A:ApplyIdleRaidSetting(op,p)
             self:Print("Choose a promoted Raid Assistant from the current raid.");return false
         end
         c.recoveryAssistant=p.target or nil
-    elseif op=="announcementSetting" then
-        c.announcementSettings=self:EditAnnouncementSetting(p)
-        if not c.announcementSettings then return false end
     elseif op=="warningSettings" then c.warningSettings=self:CleanWarningSettings(p.settings);if not c.warningSettings then return false end
+    elseif op=="archiveSetting" then
+        if type(p.enabled)~="boolean" then return false end
+        c.lootConfiguration.autoArchive=p.enabled
     elseif op=="lootConfiguration" then c.lootConfiguration=self:CleanLootConfiguration(p.settings);if not c.lootConfiguration then return false end
     end
     self:RememberRaidSettings(c,c.profile);self:Changed();return true
@@ -246,7 +247,7 @@ function A:LoadProfile(name)
     if not p then self:Print("Profile not found."); return false end
     p=self.Copy(p)
     if p.recoveryAssistant==nil then p.recoveryAssistant=self:RaidSettings().recoveryAssistant end
-    if p.announcementSettings==nil then p.announcementSettings=self:AnnouncementSettings() end
+    p.announcementSettings=self:AnnouncementSettings()
     p.rules=p.rules or self:DefaultVoting();p.responseOptions=p.responseOptions or self:DefaultResponses()
     p.responseDuration=p.responseDuration or self.defaultResponseDuration;p.lootConfiguration=p.lootConfiguration or self:DefaultLootConfiguration()
     p.council=p.council or {}
@@ -283,25 +284,84 @@ function A:DeleteProfile(name)
 end
 
 function A:PersistSession()
-    if self.demo or self.recoveryPending or not self:IsLeader() or not self.state then return end
+    if self.demo or self.recoveryPending or not self:IsLeader() or not self.state or not self.me then return end
     self:InitStorage()
+    local now=A.Client:ServerTime()
+    local saved=NauseRaidToolsDB.checkpoints[self.me]
+    local roster=self:RosterKey()
+    if self.checkpointState==self.state and saved and saved.rev==self.rev and saved.state.id==self.state.id then
+        if self.checkpointRoster~=roster then saved.members=copy(self.roster);self.checkpointRoster=roster end
+        saved.savedAt=now
+        return
+    end
     NauseRaidToolsDB.checkpoints[self.me] = {
-        protocol = self.protocol, state = copy(self.state), rev = self.rev,
-        savedAt = A.Client:ServerTime(), members = copy(self.roster),
+        protocol = self.protocol, state = self.SharedSnapshot and self:SharedSnapshot(self.state,saved and saved.state and saved.state.id==self.state.id and saved.state or nil) or copy(self.state), rev = self.rev,
+        savedAt = now, members = copy(self.roster),
     }
+    self.checkpointState,self.checkpointRoster=self.state,roster
+end
+
+-- A peer checkpoint is a public baseline, never authority to award or trade.
+function A:PersistPeerSession()
+    local s=self.state
+    if not self.me or self.demo or self.recoveryPending or self:IsLeader()
+        or not s or s.groupTest or s.leader~=self.leader or not self.Client:InRaid() then return end
+    self:InitStorage()
+    local db=NauseRaidToolsDB
+    db.peerSessions=type(db.peerSessions)=="table" and db.peerSessions or {}
+    local saved=db.peerSessions[self.me]
+    if self.peerCheckpointState==s and saved and saved.rev==self.rev and saved.state.id==s.id then
+        saved.savedAt=A.Client:ServerTime();return
+    end
+    local clean={}
+    for key,value in pairs(s) do if key~="items" then clean[key]=value end end
+    clean.items={}
+    for index,item in ipairs(s.items) do
+        local projection={}
+        for key,value in pairs(item) do
+            if key~="ballots" and key~="votes" and key~="closedResults" and key~="ballotInvalidations" then projection[key]=value end
+        end
+        clean.items[index]=projection
+    end
+    local prior=type(saved)=="table" and type(saved.state)=="table" and saved.state.id==s.id and saved.state or nil
+    local public=self.SharedSnapshot and self:SharedSnapshot(clean,prior) or copy(clean)
+    db.peerSessions[self.me]={protocol=self.protocol,rev=self.rev,state=public,savedAt=A.Client:ServerTime()}
+    self.peerCheckpointState=s
+end
+
+function A:LoadPeerResumeCache()
+    local db=NauseRaidToolsDB
+    local saved=db and type(db.peerSessions)=="table" and db.peerSessions[self.me]
+    local s=type(saved)=="table" and saved.state
+    local now=A.Client:ServerTime()
+    if not self.demo and not self.recoveryPending and not self.locatedRecovery and self.Client:InRaid()
+        and type(s)=="table" and not s.groupTest and s.leader==self.leader and self.roster[self.leader]
+        and self.roster[self.me] and type(s.id)=="string" and type(s.items)=="table"
+        and saved.protocol==self.protocol and type(saved.rev)=="number" and saved.rev>=0
+        and type(saved.savedAt)=="number" and now>=saved.savedAt and now-saved.savedAt<=43200 then
+        return saved
+    end
+end
+
+function A:ClearPeerSession()
+    if self.demo then return end
+    local db=NauseRaidToolsDB
+    if self.me and db and type(db.peerSessions)=="table" then db.peerSessions[self.me]=nil end
+    self.peerCheckpointState,self.resumeCache,self.resumeToken=nil,nil,nil
 end
 
 function A:ClearCheckpoint()
     if self.demo then return end
     self:InitStorage()
     if self.me then NauseRaidToolsDB.checkpoints[self.me] = nil end
+    self.checkpointState,self.checkpointRoster=nil,nil
 end
 
 function A:RecoveryAvailable()
     self:InitStorage()
     if self.demo or not self:IsLeader() or self.state then return false end
     local saved = NauseRaidToolsDB.checkpoints[self.me]
-    return saved and (saved.protocol == self.protocol or saved.protocol == 22 or saved.protocol == 21 or saved.protocol == 19 or saved.protocol == 18 or saved.protocol == 17 or saved.protocol == 3 or saved.protocol == 4 or saved.protocol == 5 or saved.protocol == 6 or saved.protocol == 7 or saved.protocol == 8 or saved.protocol == 9 or saved.protocol == 10 or saved.protocol == 11 or saved.protocol == 12 or saved.protocol == 13) and type(saved.state) == "table"
+    return saved and (saved.protocol == self.protocol or saved.protocol == 23 or saved.protocol == 22 or saved.protocol == 21 or saved.protocol == 19 or saved.protocol == 18 or saved.protocol == 17 or saved.protocol == 3 or saved.protocol == 4 or saved.protocol == 5 or saved.protocol == 6 or saved.protocol == 7 or saved.protocol == 8 or saved.protocol == 9 or saved.protocol == 10 or saved.protocol == 11 or saved.protocol == 12 or saved.protocol == 13) and type(saved.state) == "table"
         and not saved.state.groupTest and saved.state.leader == self.me and type(saved.savedAt) == "number"
         and A.Client:ServerTime() >= saved.savedAt and A.Client:ServerTime() - saved.savedAt <= 43200
 end
@@ -332,6 +392,9 @@ function A:RestoreSession(saved, recovered)
     s.tradeActivity = {}
     s.corpseRoutes={}
     s.lootConfiguration=self:CleanLootConfiguration(s.lootConfiguration) or self:DefaultLootConfiguration()
+    -- Preserve the policy under which a confirmed but unacknowledged native
+    -- receipt was issued before advancing the policy revision.
+    if self.RememberNativePolicy then self:RememberNativePolicy() end
     -- Resume retains rules but requires explicit re-enabling of physical automation.
     s.lootConfiguration.automatic=false;s.lootConfigRevision=(s.lootConfigRevision or 0)+1
     if recovered then s.lootConfiguration.collection=false end
@@ -361,7 +424,7 @@ function A:RestoreSession(saved, recovered)
         if item.status=="open" and not item.responseDeadline and not self:ResponsePopupRound(item) then
             item.responseDuration=s.responseDuration;item.responseDeadline=A.Client:ServerTime()+item.responseDuration
         end
-        if not recovered and item.status~="awarded" then
+        if not recovered and saved.protocol<24 and item.status~="awarded" then
             item.deadline=false
             if item.voting=="closed" then item.voting="open";item.closedResults=false end
         end
@@ -380,6 +443,7 @@ function A:RestoreSession(saved, recovered)
         end
         self:Record(item)
     end
+    if self.ImportArchivedAwards then self:ImportArchivedAwards() end
     -- The restored baseline is needed before other clients can act again.
     self:Publish(nil,{liveResponse=true})
     self:Changed()

@@ -13,13 +13,13 @@ function A:IsLootAwardReason(value)
     return value=="Disenchant" or value=="Guild Bank" or value=="Other"
 end
 function A:DefaultLootConfiguration()
-    local c={collection=true,openWindow=false,automatic=false,rules={},exceptions={},bossPrompt=true}
+    local c={collection=true,openWindow=false,automatic=false,rules={},exceptions={},bossPrompt=true,autoArchive=true}
     for q=0,5 do c.rules[q+1]={action=q<4 and "ignore" or "council",target="",reason="",note=""} end
     return c
 end
 function A:CleanLootConfiguration(c)
     if type(c)~="table" or type(c.collection)~="boolean" or type(c.openWindow)~="boolean" or type(c.automatic)~="boolean" or type(c.rules)~="table" then return end
-    local result={collection=c.collection,openWindow=c.openWindow,automatic=c.automatic,rules={},exceptions={},bossPrompt=c.bossPrompt~=false}
+    local result={collection=c.collection,openWindow=c.openWindow,automatic=c.automatic,rules={},exceptions={},bossPrompt=c.bossPrompt~=false,autoArchive=c.autoArchive~=false}
     for key in pairs(c.rules) do if not int(key,1,6) then return end end
     for i=1,6 do
         local r=c.rules[i]
@@ -97,6 +97,37 @@ function A:IsDisenchantEquipment(link)
     return equip:match("^INVTYPE_")~=nil and equip~="INVTYPE_NON_EQUIP_IGNORE"
         and equip~="INVTYPE_BODY" and equip~="INVTYPE_TABARD" and equip~="INVTYPE_BAG" and equip~="INVTYPE_QUIVER"
 end
+-- Profession recipe recognition is deliberately independent of equipment
+-- location. Some Forever recipe links expose the taught equipment type.
+-- Prefer the native Recipe class; exact local raid catalogue entries and
+-- conventional English recipe labels cover known misclassified links.
+local recipeProfessions={
+    [1]=165,[2]=197,[3]=202,[4]=164,[5]=185,[6]=171,[7]=129,[8]=333,[9]=356,
+    [10]=755,[11]=773,
+}
+local raidRecipes={
+    [279297]=333, -- Formula: Libram of Infusion
+    [279298]=333, -- Formula: Totem of Urgency
+    [279308]=164, -- Plans: Ironwood Blade
+    [279322]=202, -- Schematic: Hyper Deluxe Sniper Rifle Mk XVII
+}
+-- Keep recognition separate from known profession. Pattern can refer to
+-- either tailoring or leatherworking; use native subclass when available.
+local knownRaidRecipes={[279297]=true,[279298]=true,[279301]=true,[279308]=true,[279322]=true}
+local recipePrefixes={formula=333,plans=164,schematic=202,design=755,technique=773,pattern=false,recipe=false}
+function A:RecipeIdentity(link,classID,subclassID)
+    local id=self:LootExceptionItemID(link)
+    if not id or (self.nativeQuestItems and self.nativeQuestItems[id]) or classID==12 or classID==13 then return false end
+    if classID==9 then return true,recipeProfessions[subclassID] or raidRecipes[id] end
+    if knownRaidRecipes[id] then return true,raidRecipes[id] end
+    local name=type(link)=="string" and link:match("|h%[(.-)%]|h")
+    local prefix=name and name:lower():match("^([a-z]+):%s*%S")
+    -- Unreadable item class is not proof that a name is a safe loot item.
+    if int(classID,0,30) and prefix and recipePrefixes[prefix]~=nil then
+        return true,recipePrefixes[prefix] or nil
+    end
+    return false
+end
 function A:LootItemClassification(link)
     if self.TierAwardItem and self:TierAwardItem(link) then return "council" end
     local id=self:LootExceptionItemID(link)
@@ -106,11 +137,33 @@ function A:LootItemClassification(link)
     self.lootClassCache=self.lootClassCache or {}
     if name then
         local n=name:lower()
-        if n:find("key fragment",1,true) or n:find("fragment of the key",1,true) then return "quest" end
+        if n:find("key fragment",1,true) or n:find("fragment of the key",1,true)
+            or n=="corrupted chillhowl shard" or n=="corrupted tangleclaw shard" or n=="corrupted dreadspinner shard" then return "quest" end
+        if n=="unsullied owl statuette" then return "quest" end
     end
+    if id==7076 or id==7080 then return "material" end
     local cached=self.lootClassCache[id];if cached then return cached end
-    local ok,_,_,_,equip,_,classID=self.Client:Invoke(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
-    if not ok or not int(classID,0,30) then return "unknown" end
+    local ok,_,_,_,equip,_,classID,subclassID=self.Client:Invoke(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
+    -- If the instant data is unavailable, full cached item data may still
+    -- provide the native class for a recipe. Never wait synchronously for it.
+    if not ok or classID~=9 then
+        local fullOK,_,_,_,_,_,_,_,_,slot,_,_,category,subclass=self.Client:Invoke(C_Item and C_Item.GetItemInfo or GetItemInfo,link)
+        if fullOK and int(category,0,30) and (not ok or not int(classID,0,30)
+            or category==12 or category==13 or (category==9 and classID~=12 and classID~=13)) then
+            ok,equip,classID,subclassID=true,slot,category,subclass
+        end
+    end
+    if self:RecipeIdentity(link,classID,subclassID) then
+        self.lootClassCache[id]="council";return "council"
+    end
+    if not ok or not int(classID,0,30) then
+        self.lootClassRequests=self.lootClassRequests or {}
+        local now=self.Client:Uptime()
+        if self.Client.RequestItemDataIfMissing and (not self.lootClassRequests[id] or now-self.lootClassRequests[id]>=5) then
+            self.lootClassRequests[id]=now;self.Client:RequestItemDataIfMissing(id)
+        end
+        return "unknown"
+    end
     local category
     if classID==12 or classID==13 then category="quest"
     elseif (classID==2 or classID==4) and type(equip)=="string" and equip:match("^INVTYPE_") and equip~="INVTYPE_NON_EQUIP_IGNORE"
@@ -146,11 +199,55 @@ function A:AutomaticLootRule(quality,link,config)
     local route=reason and self:LootRoute(r,reason)
     if route and route.target~="" then return {action="assign",target=route.target,reason=reason,note=route.note or ""} end
 end
-function A:CouncilLootRule(quality,link,c)
+-- Quality is explicit in bag/corpse reports. Recover it from item data or
+-- native colour markup for legacy/manual records; never assume unknown is epic.
+function A:LootQuality(link,quality)
+    if issecretvalue and (issecretvalue(quality) or issecretvalue(link)) then return end
+    if int(quality,0,5) then return quality end
+    if type(link)~="string" then return end
+    local named=tonumber(link:match("^|cnIQ(%d+):"))
+    if int(named,0,5) then return named end
+    local hex=link:lower():match("^|c%x%x(%x%x%x%x%x%x)")
+    local colors={["9d9d9d"]=0,["ffffff"]=1,["1eff00"]=2,["0070dd"]=3,["a335ee"]=4,["ff8000"]=5}
+    if colors[hex]~=nil then return colors[hex] end
+    local _,_,q=call(C_Item and C_Item.GetItemInfo or GetItemInfo,link)
+    if int(q,0,5) then return q end
+end
+function A:LootEligibleForCouncil(entry,config)
+    if not entry then return false end
+    if self.demo or entry.demo then return true end
+    local c=config or self:LootConfiguration()
+    local q=self:LootQuality(entry.link,entry.quality)
+    -- Collection switch does not disable manual council or existing rounds.
+    return self:CouncilLootRule(q,entry.link,c,true) and not self:AutomaticLootRule(q,entry.link,c)
+end
+function A:CouncilItemVisible(item,config)
+    if not item or item.automaticAssignment then return false end
+    if self.demo then return true end
+    local entry=self:TrackedForItem(item)
+    local category=self:LootItemClassification(item.link)
+    if category=="quest" or category=="material" or (entry and entry.routePolicy) then return false end
+    return self:LootEligibleForCouncil(entry or item,config)
+end
+function A:CouncilDisplayItems()
+    local list,config={},self:LootConfiguration()
+    for _,item in ipairs(self.state and self.state.items or {}) do
+        if self:CouncilItemVisible(item,config) then list[#list+1]=item end
+    end
+    return list
+end
+function A:LootEntryVisible(entry,config)
+    if self.demo or entry.demo then return true end
+    local item=entry.item and self:ItemByID(entry.item)
+    if item and item.status=="awarded" then return true end
+    if entry.routePolicy then return true end
+    return self:LootEligibleForCouncil(entry,config)
+end
+function A:CouncilLootRule(quality,link,c,ignoreCollection)
     local r=int(quality,0,5) and c.rules[quality+1]
-    if not r or not c.collection or self:IsLootException(link,c) then return false end
+    if not r or (not ignoreCollection and not c.collection) or self:IsLootException(link,c) then return false end
     local category=self:LootItemClassification(link)
-    if category=="quest" or category=="unknown" then return false end
+    if category=="quest" or category=="unknown" or category=="material" then return false end
     return r.action=="council" or (r.action=="assign" and category=="council")
 end
 function A:ShouldCollectLoot(quality,link)
@@ -219,6 +316,13 @@ function A:PreparedCorpseRoute(item)
 end
 function A:ReduceLootConfiguration(sender,p)
     local s=self.state
+    if p.op=="archiveSetting" then
+        if sender~=s.leader or type(p.enabled)~="boolean" then return false,"Only the Raid Leader changes automatic archiving." end
+        local c=self:LootConfiguration();c.autoArchive=p.enabled;s.lootConfiguration=c
+        -- Archiving is a ledger operation, not physical loot routing. Do not
+        -- invalidate prepared corpse routes or bump the loot-policy revision.
+        return true
+    end
     if p.op=="lootConfiguration" then
         if sender~=self.leader or p.expectedRevision~=(s.lootConfigRevision or 0) then return false,"Only the Raid Leader can change the current Loot Rules. Reopen the setting and try again." end
         local c=self:CleanLootConfiguration(p.settings);if not c then return false,"Invalid Loot Rules." end
@@ -303,9 +407,6 @@ function A:CorpseBagSnapshot(link)
     local expected=self:EquipmentLink(link)
     local itemID=expected and expected:match("item:(%d+)")
     if not itemID then return end
-    local getter=C_Item and C_Item.GetItemInfo or GetItemInfo
-    local _,_,_,_,_,_,_,maxStack=call(getter,expected)
-    if int(maxStack,2,1000000) then return nil,"stacked" end
     local result={}
     for bag=0,math.min(NUM_BAG_SLOTS or 4,5) do
         local n=call(C_Container.GetContainerNumSlots,bag);if not int(n,0,100) then return end
@@ -313,7 +414,8 @@ function A:CorpseBagSnapshot(link)
             local info=call(C_Container.GetContainerItemInfo,bag,slot)
             local bagLink=type(info)=="table" and self:EquipmentLink(info.hyperlink)
             if bagLink and bagLink:match("item:(%d+)")==itemID then
-                if info.stackCount~=nil and info.stackCount~=1 then return nil,"stacked" end
+                local _,_,_,_,_,_,_,maxStack=call(C_Item and C_Item.GetItemInfo or GetItemInfo,bagLink)
+                if (type(maxStack)=="number" and maxStack>1) or (info.stackCount~=nil and info.stackCount~=1) then return nil,"stacked" end
                 local sample=self:ReadManualBagItem(bag,slot);if not sample then return end
                 result[sample.guid]=true
             end
@@ -356,7 +458,31 @@ function A:SendCorpseAction(op,data,key)
     self:Act(op,data)
 end
 function A:TickLootConfiguration()
-    if self.TickNativeLoot then return self:TickNativeLoot() end
+    if self.recoveryPending or self.responseWorldLoading then return end
+    if self.TickNativeLoot then
+        local s=self.state
+        if s and not self.demo and not s.groupTest and self:IsMaster() and not s.masterBlocked and self.Client:InRaid() and not self.Client:Combat() then
+            for _,entry in ipairs(s.trackedLoot or {}) do
+                local policy=entry.routePolicy
+                if policy and not entry.item and not entry.manual and entry.guid and entry.verifiedHolder==true and entry.kind~="missing"
+                    and entry.observedAt and self.Client:ServerTime()-entry.observedAt<=90 and policy.revision==(s.lootConfigRevision or 0) then
+                    local rule=self:AutomaticLootRule(entry.quality,entry.link)
+                    local target=rule and self:PolicyTarget(policy)
+                    if rule and rule.target==policy.target and rule.reason==policy.reason and target and self.roster[target] and call(UnitIsConnected,self.roster[target])==true then
+                        self.bagRouteAttempts=self.bagRouteAttempts or {}
+                        if self.bagRouteSID~=s.id then self.bagRouteSID=s.id;self.bagRouteAttempts={} end
+                        local now=self.Client:Uptime()
+                        if not self.bagRouteAttempts[entry.id] or now-self.bagRouteAttempts[entry.id]>=15 then
+                            self.bagRouteAttempts[entry.id]=now
+                            self:Act("routeLoot",{tracked=entry.id,guid=entry.guid})
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        return self:TickNativeLoot()
+    end
     local s=self.state;if not s or self.demo or not self.Client:InRaid() then return end
     if self.corpseSID~=s.id then self.corpseSID=s.id;self.corpseSnapshots={};self.corpseAttempts={};self.routeAttempts={} end
     for token in pairs(self.corpseSnapshots) do

@@ -54,7 +54,7 @@ function S:TradeAward(h,place)
     return ok,why
 end
 local packet=A.Packet
-function A:Packet(sender,p)
+function A:Packet(sender,p,...)
     if type(p)=="table" and p.kind==KIND and p.protocol==self.protocol and self.roster[sender] and p.action=="delivery-receipt" then
         if S:IsHost() then
             local ok=S:ReceiveDelivery(sender,p.data)
@@ -68,7 +68,7 @@ function A:Packet(sender,p)
         end
         return
     end
-    return packet(self,sender,p)
+    return packet(self,sender,p,...)
 end
 local frame=CreateFrame("Frame");S.deliveryEvents=frame
 for _,event in ipairs({"TRADE_SHOW","TRADE_ACCEPT_UPDATE","TRADE_PLAYER_ITEM_CHANGED","TRADE_TARGET_ITEM_CHANGED","TRADE_MONEY_CHANGED","TRADE_REQUEST_CANCEL","TRADE_CLOSED","UI_INFO_MESSAGE","UI_ERROR_MESSAGE","BAG_UPDATE_DELAYED"}) do pcall(frame.RegisterEvent,frame,event) end

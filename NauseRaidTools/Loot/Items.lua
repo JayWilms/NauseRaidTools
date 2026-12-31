@@ -49,6 +49,8 @@ function A:ItemDataLoaded(id, success)
     -- Collect them here and rebuild only after the tooltip has finished drawing.
     pendingItemData = pendingItemData or {}
     pendingItemData[id] = true
+    if self.pendingLootItems and self.pendingLootItems[tostring(id)] then self.scanLootSoon=true end
+    if self.corpseOpen then self.corpseScanSoon=true end
 end
 
 local function refreshLoadedItemData(self, loaded)
@@ -66,7 +68,13 @@ local function refreshLoadedItemData(self, loaded)
         local demoChanged = self.demo and self:RefreshDemoItems()
         if selectedLoaded and self.ui.selectedLootPane then self.ui.selectedLootPane.itemKey = nil end
         if responseLoaded and self.ui.responseLootPane then self.ui.responseLootPane.itemKey = nil end
-        if demoChanged or selectedLoaded or responseLoaded then self:Render() end
+        local cardLoaded=false
+        if self.ui.popup and self.ui.popup:IsVisible() then
+            for _,card in ipairs(self.ui.responseCards or {}) do
+                if card.item and loaded[itemID(card.item.link)] then cardLoaded=true;break end
+            end
+        end
+        if demoChanged or selectedLoaded or responseLoaded or cardLoaded then self:Render() end
     end
     local owner = self.hoveredItemOwner
     if loaded[self.hoveredItemID] and owner and owner:IsVisible() and GameTooltip:IsShown()
@@ -79,6 +87,7 @@ end
 function A:RefreshLoadedItemData()
     if self.nrtBuildingUI or not pendingItemData or refreshingItemData then return end
     local loaded = pendingItemData
+    self.itemPaintGeneration=(self.itemPaintGeneration or 0)+1
     pendingItemData, refreshingItemData = nil, true
     local ok, err = pcall(refreshLoadedItemData, self, loaded)
     refreshingItemData = nil
@@ -234,11 +243,13 @@ end
 
 -- Session rows are short-lived. Keep successful reads for their current link
 -- and let the existing response tick retry items the client has yet to cache.
-local itemDetails = setmetatable({}, {__mode="k"})
+local itemDetails,itemDetailOrder={},{}
+local detailLimit=256
 function A:ItemDetails(item)
     if not item or type(item.link) ~= "string" then return {} end
-    local cached = itemDetails[item]
-    if cached and cached.link == item.link then return cached end
+    local cached=itemDetails[item.link]
+    local now=self.Client:Uptime()
+    if cached and now<cached.expires then return cached.data end
 
     local id = tonumber(item.link:match("item:(%d+)"))
     local data = {id=id, link=item.link}
@@ -257,7 +268,13 @@ function A:ItemDetails(item)
         data.tooltipReady = true
         readRestrictions(data, tooltip.lines)
     end
-    if data.known and data.tooltipReady and not data.restrictionsUnknown then itemDetails[item] = data end
+    if data.known and data.tooltipReady and not data.restrictionsUnknown then
+        if not cached then
+            itemDetailOrder[#itemDetailOrder+1]=item.link
+            if #itemDetailOrder>detailLimit then itemDetails[table.remove(itemDetailOrder,1)]=nil end
+        end
+        itemDetails[item.link]={data=data,expires=now+120}
+    end
     return data
 end
 
@@ -277,11 +294,19 @@ function A:ItemSummary(item)
     return table.concat(parts, " | ")
 end
 
+local iconCache,iconOrder={},{}
 function A:ItemIcon(item)
     local id = item and type(item.link) == "string" and tonumber(item.link:match("item:(%d+)"))
+    if id and iconCache[id] then return iconCache[id] end
     if id and C_Item and type(C_Item.GetItemIconByID) == "function" then
         local ok, icon = pcall(C_Item.GetItemIconByID, id)
-        if ok and number(icon) and icon > 0 then return icon end
+        if ok and number(icon) and icon > 0 then
+            if icon~=134400 then
+                iconCache[id]=icon;iconOrder[#iconOrder+1]=id
+                if #iconOrder>512 then iconCache[table.remove(iconOrder,1)]=nil end
+            end
+            return icon
+        end
     end
     return 134400 -- question mark while the client has no icon
 end
@@ -295,6 +320,11 @@ function A:ClassEligibility(item, name, details)
     end
     local data = details or self:ItemDetails(item)
     if not data.known or not data.tooltipReady then return "Unknown", "Item restrictions are unavailable." end
+    -- A profession formula can teach a class-specific relic or armour. That
+    -- does not make the recipe itself restricted to the equipment's class.
+    if self.RecipeIdentity and item and self:RecipeIdentity(item.link,data.classID,data.subclassID) and data.classID~=9 then
+        return "Eligible", "Profession recipe; check the crafting requirement."
+    end
     if data.classes and not data.classes[class] then
         return "Restricted", "The item lists other classes."
     end

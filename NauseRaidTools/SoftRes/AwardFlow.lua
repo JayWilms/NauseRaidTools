@@ -90,7 +90,7 @@ function S:ClaimCopy(h)
 end
 
 local packet=A.Packet
-function A:Packet(sender,p)
+function A:Packet(sender,p,...)
     if type(p)=="table" and p.kind=="nrt-sr-experiment-6" and p.protocol==self.protocol and p.action=="award-copy" then
         if S:IsHost() and self.roster[sender] and type(p.data)=="table" and p.data.sid==S.session.id then
             local ok,why=S:BindAward(sender,p.data.id,p.data.revision,p.data.guid)
@@ -98,7 +98,7 @@ function A:Packet(sender,p)
         end
         return
     end
-    return packet(self,sender,p)
+    return packet(self,sender,p,...)
 end
 function S:TradeAward(h,place)
     if not h or h.status~="pending" or h.holder~=A.me or not h.guid then return false,"Only the reported holder can trade this pending item copy." end

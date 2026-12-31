@@ -2,11 +2,11 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current official release: 1.0.0**, protocol 23. Update all raid members between raids; do not upgrade during an active session.
+**Current official release: 1.0.10**, protocol 24. Update all raid members between raids; do not upgrade during an active session.
 
 ## Download and install
 
-[Download v1.0.0](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-1.0.0-Release.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
+[Download v1.0.10](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-1.0.10-Announcements.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
@@ -18,6 +18,17 @@ SoftRes includes raid loot catalogues for Barrow Deeps, Hyjal Summit and Onyxia�
 LC settings remain in NauseRaidToolsDB. SoftRes retains NauseSoftReserveDB and its data format. WoW does not automatically transfer the old companion's SavedVariables file; retain it if historical data needs a one-time manual transfer.
 
 ## Patch notes
+
+### 1.0.10 — Raid stability and loot improvements
+
+Combined highlights for v1.0.1 through v1.0.10.
+
+- Improved native Master Loot compatibility, automatic collection, council loot filtering and automatic profession recipe recognition.
+- Quest items and key fragments remain collectible without entering council loot workflows. Automated grey, white and green awards remain silent.
+- Improved trade confirmation, recovery and automatic archiving of confirmed deliveries.
+- Eligible council loot pickups post clickable item links in Raid Chat; awards post clickable item links and the recipient in Raid Warning, with a Raid Chat fallback.
+- Reduced redundant network messages, UI updates and background processing; improved reload and disconnect recovery.
+- Twelve automated regression suites passed. Live WoW: Forever raid verification remains necessary. All raid members should update together (protocol 24).
 
 ### 1.0.0 — First official release
 
@@ -118,7 +129,7 @@ Group changes, native trade evidence and full-raid load still require in-game te
 
 ## Development
 
-The source snapshot in this repository is the official v1.0.0 release. The `dist` directory contains the official release and historical packaged builds, including their addon Lua source and changelogs.
+The source snapshot in this repository is the official v1.0.10 release. The `dist` directory contains the official release and historical packaged builds, including their addon Lua source and changelogs.
 
 ```text
 python -m pip install -r qa/requirements.txt

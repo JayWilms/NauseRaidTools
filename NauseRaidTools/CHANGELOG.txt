@@ -1,6 +1,191 @@
 Nause Raid Tools — Release Changelog
 =====================================
 
+1.0.10 — Simplified Loot Announcements
+------------------------------------
+- Eligible council loot pickups post directly to raid chat with the
+  holder and clickable item links. Manual additions are labelled separately.
+- Awards and corrected awards use Raid Warning with the winner and item
+  link. The host uses raid chat if Raid Warning is unavailable.
+- No duplicate announcement when opening responses or using Queue All.
+- Automatic grey, white and green awards remain silent. Explicit council
+  awards and automatic rare, epic and legendary awards are announced.
+- Removed the Announcements settings page. Old settings and saved raid
+  profiles cannot disable the two announcement types or item links.
+- Reapply native/legacy quality markup to validated exact item payloads;
+  keep every pickup in a batch, splitting intact links across messages.
+  Plain text is a last resort only if the client rejects safe links or
+  an intact message cannot fit the native limit.
+- Protocol remains 24. Live clickable links and Raid Warning permission
+  still require testing on the Forever client.
+
+1.0.9 — Automatic Profession Recipes
+------------------------------------
+- Automatically recognise profession recipes using the native Recipe
+  class (all subclasses), known Forever raid recipes and conventional
+  recipe labels when readable non-quest item data is available.
+- Apply the normal collection, rarity, exclusion and Master Loot rules:
+  eligible recipes go to the Loot window and Collected Loot prompt,
+  never an automatic Disenchant or Guild Bank route. Ordinary greens,
+  blues and quest/key items remain subject to their existing rules.
+- Retry newly available item metadata promptly for pending pickups.
+- Recognise misclassified taught equipment as a recipe in Responses
+  and Voting rather than auto-passing on armour, weapon or relic class.
+  Hide recipes from unrelated professions when the profession can be
+  resolved; ambiguous requirements remain visible for manual review.
+- Keep exact-copy verification and the safe manual fallback for unclear
+  bag data, unsupported native routing and stacks. Protocol remains 24.
+  Local regression tests pass; live Forever behaviour is unverified.
+
+1.0.8 — Raid Stability Review
+-----------------------------
+- Confirmed native deliveries awaiting a history receipt survive transport
+  session ID changes after recovery. Preserve the original loot policy so
+  a receipt can still be validated after automatic awards are switched off.
+- Pause physical routing and background bag collection while recovering
+  or loading. Do not replay a previous corpse or an unconfirmed give.
+- Treat duplicate trade receipts and equivalent bag-handover receipts
+  as acknowledgements rather than new mutations or broadcasts.
+- Keep verified trade receipts retryable for up to ten minutes. Suppress
+  duplicate queued trade/native receipts; discard old-session requests.
+- Existing tracked loot continues reporting at the 80-copy limit, while
+  fresh pickup evidence waits for capacity (up to ten minutes). Manual
+  Add Loot is still available for eligible copies missed after expiry.
+- Additional local regressions for recovery, receipt ordering, authority,
+  and capacity pressure. Protocol remains 24; live Forever testing pending.
+
+1.0.7 — CPU and UI Optimisation
+-------------------------------
+- Reuse immutable, unchanged public session snapshots and checkpoint
+  data, avoiding repeated full copies of the loot and voting state.
+- Background timer, gear and trade updates reuse unchanged loot items;
+  received deltas copy only affected state sections.
+- Avoid rebuilding closed or minimised Loot Council, Loot and Timer
+  panels. Repaint changed candidate and response cards only, and
+  recalculate voting layout only when its geometry changes.
+- Update visible countdowns without rebuilding the voting table.
+- Briefly cache repeated verified bag timer reads and successful item
+  metadata lookups; new, moved and changed loot is still checked.
+- Additional performance counters in Diagnostics.
+- Protocol remains 24. Local regression and synthetic performance
+  tests pass; native Forever raid performance still needs testing.
+
+1.0.6 — Network Optimisation
+-----------------------------
+- Known loot copies use session-scoped stable tracked IDs for bag readings.
+  New copies and changed item information still send the full identity/link.
+  Hosts without the capability receive the existing report format.
+- Stable timer readings are due after 50 seconds instead of 30; new loot,
+  changed status, timer corrections, and fresh handovers are immediate.
+  The visible countdown remains local and the 90-second freshness limit
+  is unchanged. Automatic routing candidates retain the 30-second refresh.
+- Suppress repeated identical bag samples while their previous request is
+  queued or recently sent. Prioritise genuinely changed loot without
+  reordering the holder's report sequence. Keep exact fresh pickup evidence
+  in memory for up to two minutes while awaiting confirmation.
+- Ignore redundant/stale/archived reports without creating a revision or
+  broadcasting the full state. Confirmed deliveries cannot be reopened by
+  queued bag readings.
+- Deduplicate equipment snapshot retries; changed slots/tier goals still
+  send; gear taken directly with a response remains unchanged.
+- Coalesce unsent trade-activity heartbeats; close supersedes queued open.
+- Add traffic counters to Diagnostics. Protocol remains 24; use the newest
+  build on all clients for maximum benefit. Local synthetic 30-copy test:
+  11 legacy fragments versus 5 compact fragments. Live Forever timing
+  and native API behaviour remain unverified.
+
+1.0.5 — Session Recovery and Reduced Resync Traffic
+--------------------------------------------------
+- Save each raider's last confirmed public loot session per character.
+  After reload, the host must verify the cached session before it becomes
+  active; private ballots are never included in this cache.
+- Reuse the last four previous public revisions for targeted catch-up
+  deltas. An unchanged cached revision needs only a small acknowledgement.
+  Older or missed revisions still use the full-snapshot fallback.
+- Avoid copying the host's entire checkpoint again on unchanged UI updates.
+  Save checkpoints on logout and loading transitions; recent saved sessions
+  preserve current response deadlines and closed voting state.
+- Persist already-verified exact-GUID trade receipts while awaiting host
+  confirmation, retrying after reload or recovery only for the same
+  logical session and unchanged award/delivery revision.
+- Preserve the native message channel through SoftRes packet wrappers so
+  whisper-based host recovery and private backup messages can be validated.
+- Automatic physical loot routing still requires explicit re-enabling
+  after authoritative recovery. Unverified trades and unreported pickups
+  are not guessed or automatically awarded.
+- Protocol remains 24. Update the raid together for cache-aware recovery.
+  All automated tests pass locally; live Forever behaviour is unverified.
+
+1.0.4 — Automatic Archiving and Compact Loot Sync
+--------------------------------------------------
+- Confirmed deliveries automatically move out of active Loot into History.
+  Enabled by default under Settings > Loot Rules > Collection. Normal
+  correction grace is two minutes; near the active limits (35 items or
+  70 copies) it is 15 seconds. Manual Archive Completed Loot still works.
+- Pending, disputed, inconsistent and unverified deliveries are never
+  archived. Automatic archiving pauses during combat, recovery and tests.
+  Archived awards are read-only; disable the setting before a correction
+  that needs a longer review period.
+- Retire exact tracked GUIDs, preserve stable item/copy IDs, and ignore
+  late delivery retries for already archived copies.
+- The final validated award record, original award, corrections and
+  delivery audit travel with the session's archive journal. Clients can
+  recover History even if an earlier delivery delta was coalesced.
+  Existing 500-record History and session archive retention still apply;
+  the journal has a bounded 192 KiB payload budget. If a record cannot be
+  safely stored, it remains active and Diagnostics explains why.
+- Compact archive-specific array removals by stable ID, instead of
+  retransmitting shifted rows. Preserve active responses/votes and avoid
+  resending private ballot views for archive-only updates.
+- Protocol 24: all raid members should update together between raids.
+  Saved protocol 23 checkpoints remain eligible for session restoration.
+- Offline tests include a full-capacity archive/release, exact wire
+  reconstruction, 300 confirmed drops, and history recovery. Live Forever
+  raid verification is still required.
+
+1.0.3 — Raid Loot and Performance Fixes
+----------------------------------------
+- Apply loot quality and exclusion rules consistently to newly tracked items,
+  Queue All, Loot, Timer, Responses and Voting. Quest and key items remain
+  pickup-only; known Barrow Deeps shard/statue drops are excluded from council.
+- Keep automatic Guild Bank and Disenchant routes active. Confirmed native
+  green utility awards no longer consume active loot or council capacity.
+- Separate automatic award announcements by quality (green off by default).
+  Council awards still follow the Item Awards setting. Try validated native
+  item hyperlinks with a plain-text fallback when the API rejects the link.
+- Use quality colours in loot, response and voting labels.
+- Manual Add Loot recognises exact matching payloads regardless of colour
+  wrapper; known epic raid recipe Formula: Libram of Infusion is council loot.
+- Allow safe singleton council collection when no matching stack is present.
+  Retry an explicitly declined native Master Loot call once; ambiguous
+  deliveries still require review rather than another automatic send.
+- Collected Loot can use fresh manual corpse pickups as well as native
+  collections; acknowledged council copies do not wait indefinitely for
+  an unrelated missing item. Quest items and utility awards never prompt.
+- Detect successful manual trades when the exact tracked copy is unambiguous;
+  retain short-lived acceptance evidence through native slot cleanup and retry
+  verified delivery receipts for longer. Ambiguous trades stay pending.
+- Reduce state-diff allocations, duplicate history scans, repeated bag tooltip
+  work and redundant voting layout/render updates. Retain the last successfully
+  queued public revision for subsequent deltas; fall back to a full snapshot
+  after a queue failure instead of assuming peers received it.
+- Protocol remains 23. Update all raid members between raids.
+- Offline Lua regression checks passed. Live Forever raid verification pending.
+
+1.0.2 — Collected Loot window
+------------------------------
+- Smaller popup with height based on the number of collected drops.
+- Names use the actual item quality colour, including Forever item links.
+- Large loot batches remain scrollable. Includes the 1.0.1 Master Loot fix.
+
+1.0.1 — Master Loot compatibility
+----------------------------------
+- Pause new automatic loot deliveries when manual Master Loot is selected;
+  finish existing receipt confirmation and resume on the next corpse.
+- Forever: recover a missing native loot selection from a verified LootSlot
+  call, for compatibility with alternative loot windows.
+- No protocol or saved-data changes. Live Forever validation pending.
+
 1.0.0 — First official release
 -------------------------------
 

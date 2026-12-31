@@ -91,12 +91,12 @@ function S:ReportPugLoot(samples)
     send()
 end
 local packet=A.Packet
-function A:Packet(sender,p)
+function A:Packet(sender,p,...)
     if type(p)=="table" and p.kind==KIND and p.action=="pug-loot" then
         if p.protocol~=self.protocol or not self.roster[sender] then return end
         local ok,why=S:CollectPugLoot(sender,p.data);if not ok and S:IsHost() then S:Send("notice",why,sender) end;return
     end
-    return packet(self,sender,p)
+    return packet(self,sender,p,...)
 end
 function S:QueuePugLoot(id)
     if not self:IsHost() then return false,"Only the SoftRes leader can queue loot." end

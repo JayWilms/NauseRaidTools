@@ -44,6 +44,10 @@ function A:DiagnosticReport()
     lines[#lines+1]=string.format("Throttle events: %d | minimum spacing: %.2fs | target refill: %.2f/s",metrics.throttleEvents or 0,metrics.sendInterval or 0.10,metrics.refillRate or 1)
     lines[#lines+1]=string.format("Transport: %d lockdown rejections | %d coalesced batches | %d duplicate assignment states skipped | %d response-only private updates skipped",
         metrics.lockdownEvents or 0,metrics.coalescedBatches or 0,metrics.assignmentDuplicates or 0,metrics.privateResponseSkips or 0)
+    lines[#lines+1]=string.format("Loot traffic: %d compact readings | %d queued/recent duplicate readings skipped | %d no-change reports ignored | %d equipment retries skipped",
+        metrics.compactLootReadings or 0,metrics.lootReportDuplicates or 0,metrics.noChangeLootReports or 0,metrics.equipmentReportDuplicates or 0)
+    lines[#lines+1]=string.format("CPU/UI: %d hidden council paints skipped | %d hidden loot paints skipped | %d unchanged voting layouts skipped | %d response paints skipped | %d candidate paints skipped | %d background item projections skipped | %d bag tooltip rereads skipped",
+        metrics.hiddenCouncilSkips or 0,metrics.hiddenLootSkips or 0,metrics.votingLayoutSkips or 0,metrics.responsePaintSkips or 0,metrics.candidatePaintSkips or 0,metrics.publicItemProjectionSkips or 0,metrics.bagTooltipSkips or 0)
     local traffic={}
     for kind,count in pairs(metrics.sentFragmentsByKind or {}) do traffic[#traffic+1]={kind=kind,count=count} end
     table.sort(traffic,function(a,b) return a.count>b.count end)
@@ -107,6 +111,9 @@ function A:DiagnosticReport()
     lines[#lines+1]="Combat: "..(self.Client:Combat() and "paused/unknown" or "out of combat").." | response deadlines continue"
     lines[#lines+1]="Clocks: "..(self.Client:ClockReady() and "available" or "unavailable; mutations disabled")
     lines[#lines+1]="Active: "..#(self.state and self.state.items or {}).." items / "..#(self.state and self.state.trackedLoot or {}).." copies | archived this session "..(self.state and self.state.archivedCount or 0)
+    lines[#lines+1]="Automatic archive: "..(self:LootConfiguration().autoArchive and "on" or "off").." | "..(self.state and self.state.autoArchivedCount or 0).." automatically archived"
+    if self.archiveBlockedReason then lines[#lines+1]="Archive status: "..self.archiveBlockedReason end
+    if self.archiveImportError then lines[#lines+1]="Archive history: "..self.archiveImportError end
     local loot=self:LootConfiguration()
     lines[#lines+1]="Session: "..(self.state and (self.demo and "test" or "normal") or "none").." | automatic collection: "..(self.state and self.state.autoCollect~=false and loot.collection and "on" or "off").." | automatic awards: "..(loot.automatic and "on" or "off").." | green rule: "..loot.rules[3].action.." | blue rule: "..loot.rules[4].action
     local nativeMaster,nativeStatus

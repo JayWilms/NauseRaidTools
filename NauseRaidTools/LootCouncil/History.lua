@@ -81,7 +81,7 @@ function A:RenderCandidateHistory()
     if not self.ui then return end
     self:RenderVotingHistory()
     local u, name = self.ui, self.selectedCandidate
-    local item = self.state and self:ItemByID(self.selectedItem or 1)
+    local item = self.state and self:ItemByID(self.selectedItem)
     local allowed = name and item and item.responses[name] and (self:IsCouncil() or self:IsMaster())
     u.playerHistory:SetEnabled(allowed == true)
     if not allowed then

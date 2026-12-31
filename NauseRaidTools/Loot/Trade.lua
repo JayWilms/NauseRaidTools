@@ -89,7 +89,9 @@ function A:ReconcileTradeOffers()
             not link:match("|H(item:[^|]+)|h") or
             link:match("|H(item:[^|]+)|h")~=entry.link:match("|H(item:[^|]+)|h")) then
             if self.tradeOfferSlots then self.tradeOfferSlots[slot]=nil end
-            self.acceptedTrade=nil
+            if self.acceptedTrade and self.TradeSlotsCleared and self:TradeSlotsCleared() then
+                self.acceptedTrade.expires=math.min(self.acceptedTrade.expires or math.huge,self.Client:Uptime()+3)
+            else self.acceptedTrade=nil end
         end
     end
 end
@@ -255,16 +257,33 @@ function A:PlaceTradeItem()
     return true
 end
 
-function A:ReportTradeActivity(force)
-    if self.demo then return end
-    if not self.state then return end
-    local partner = self:TradePartner()
+function A:ReportTradeActivity(force,closing)
+    local state=self.state
+    if self.demo or not state or self.recoveryPending or self.responseWorldLoading or not self.Client:ClockReady() then return end
+    if self.tradeReportSID~=state.id then
+        self.tradeReportSID=state.id;self.lastReportedPartner=nil;self.pendingTradeActivity=nil;self.nextTradeReport=nil
+    end
+    local partner=not closing and self:TradePartner() or nil
     if not self:HasPendingTradeAward(partner,self.me) then partner=nil end
-    if not force and partner == self.lastReportedPartner and A.Client:Uptime() < (self.nextTradeReport or 0) then return end
-    if not partner and not self.lastReportedPartner then return end
-    self.tradeSequence = math.max(self.tradeSequence or 0, ((self.state.tradeActivity or {})[self.me] or {}).seq or 0) + 1
-    self.lastReportedPartner, self.nextTradeReport = partner, A.Client:Uptime() + 5
-    self:Act("tradeActivity", {seq = self.tradeSequence, active = partner ~= nil, partner = partner})
+    local now=A.Client:Uptime()
+    local public=(state.tradeActivity or {})[self.me]
+    if not partner and not self.lastReportedPartner and not (public and public.active) then return end
+    if not force and partner==self.lastReportedPartner and now<(self.nextTradeReport or 0) then return end
+    local pending=self.pendingTradeActivity
+    if pending and pending.partner==partner then
+        local status=self:RecoverySendStatus(pending.track)
+        if status=="queued" or (status=="sent" and now-pending.track.sentAt<5) then return end
+    end
+    self.tradeSequence=math.max(self.tradeSequence or 0,(public or {}).seq or 0)+1
+    local data={op="tradeActivity",sid=state.id,seq=self.tradeSequence,active=partner~=nil,partner=partner}
+    local track={createdAt=now}
+    local sent
+    if self:IsLeader() then sent=self:HostRequest(self.me,data)
+    elseif self.leader then sent=self:Send({kind="request",data=data},self.leader,{key="tradeActivity:"..state.id,recoveryTrack=track}) end
+    if sent then
+        self.lastReportedPartner,self.nextTradeReport=partner,now+5
+        if not self:IsLeader() then self.pendingTradeActivity={partner=partner,track=track} end
+    end
 end
 
 function A:TradeEvent(event,...)
@@ -279,11 +298,9 @@ function A:TradeEvent(event,...)
         self.tradeIntent,self.tradeBatch,self.tradeOffered,self.tradeShown,self.tradePromptShown = nil,nil,nil,nil,nil
         self.tradeSerial=(self.tradeSerial or 0)+1
         if self.confirmationContext and self.confirmationContext.kind=="NAUSERAIDTOOLS_TRADE_ITEMS" then self:CloseConfirmation() end
-        if self.lastReportedPartner and self.state then
-            self.tradeSequence = (self.tradeSequence or 0) + 1
-            self:Act("tradeActivity", {seq = self.tradeSequence, active = false})
-        end
-        self.lastReportedPartner = nil
+        -- A close supersedes an unsent open heartbeat; never leave an old
+        -- open status ahead of a newer close during a congested send queue.
+        self:ReportTradeActivity(true,true)
     end
     if self.RenderLootWindows then self:RenderLootWindows() end
 end

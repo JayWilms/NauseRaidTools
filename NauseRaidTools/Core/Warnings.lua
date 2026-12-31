@@ -21,29 +21,19 @@ function A:ApplyWarningSettings(value)
     if not clean then self:Print("Use whole-minute warnings: early 2–120 minutes, urgent at least 1 minute and below early.");return false end
     return self:Act("warningSettings",{settings=clean})
 end
+-- Fixed raid chat policy. Keep the legacy state shape for protocol-24
+-- peers and saved profiles, but do not let old settings override it.
 function A:AnnouncementSettings()
-    local source=self.state and self.state.announcementSettings
-        or (not self.state and NauseRaidToolsDB and NauseRaidToolsDB.announcementSettings)
-    local saved=type(source)=="table" and source or {}
-    return {tracked=saved.tracked==true,responses=saved.responses~=false,awards=saved.awards~=false,links=saved.links~=false}
+    return {tracked=true,responses=false,awards=true,links=true,autoPoor=false,autoCommon=false,autoGreen=false,
+        autoBlue=true,autoEpic=true,autoLegendary=true}
 end
 
-function A:EditAnnouncementSetting(p)
-    local settings=self:AnnouncementSettings()
-    if type(p.key)~="string" or settings[p.key]==nil or type(p.enabled)~="boolean" then return end
-    settings[p.key]=p.enabled
-    return settings
-end
-
-local announcementEvent={lootReport="tracked",bagLoot="tracked",open="responses",queueLoot="responses",
-    award="awards",correctAward="awards"}
+local announcementEvent={lootReport=true,bagLoot=true,award=true,correctAward=true}
 local automaticAwardEvents={routeLoot=true,corpseNativeReceipt=true,corpseReceipt=true,corpseCleared=true}
 function A:LiveAnnouncementSettings(op)
-    local key=announcementEvent[op]
-    if (key or automaticAwardEvents[op]) and self.state and not self.demo and not self.state.groupTest and not self.recoveryPending
-        and self:IsLeader() and self.Client:InRaid() then
-        local settings=self:AnnouncementSettings()
-        if (key and settings[key]) or (automaticAwardEvents[op] and settings.awards) then return settings end
+    if (announcementEvent[op] or automaticAwardEvents[op]) and self.state and not self.demo and not self.state.groupTest
+        and not self.recoveryPending and self:IsLeader() and self.Client:InRaid() then
+        return self:AnnouncementSettings()
     end
 end
 
@@ -51,8 +41,6 @@ local function announcementLabel(self,link,limit)
     link=self:EquipmentLink(link)
     local name=link and link:match("|h%[(.-)%]|h")
     if name and not name:find("[|%c]") then
-        -- Public LC announcements use names: UI-valid item links can still be
-        -- rejected by the native chat validator on the target client.
         if #name+2<=limit then return "["..name.."]" end
         if limit>=6 then
             local size=limit-5
@@ -84,120 +72,149 @@ function A:AnnouncementPackets(message,prefix)
     return packets
 end
 
--- Only use a chat link returned by the native client for the same exact
--- item payload. Do not inject arbitrary link data or split a hyperlink.
-function A:AnnouncementItemLink(link)
-    if not self:AnnouncementSettings().links then return end
+-- Keep the exact item payload (including random suffixes and bonuses).
+-- Reapply its verified quality colour when the stored hyperlink has lost
+-- its named-colour wrapper. Try the native wrapper first, then legacy hex.
+local chatQualityColors={[0]="ff9d9d9d",[1]="ffffffff",[2]="ff1eff00",[3]="ff0070dd",[4]="ffa335ee",[5]="ffff8000"}
+function A:AnnouncementItemLink(link,quality)
     local original=self:EquipmentLink(link)
     if not original then return end
-    local ok,_,native=self.Client:Call("C_Item.GetItemInfo",original)
-    if not ok then ok,_,native=self.Client:Invoke(GetItemInfo,original) end
+    local payload=original:match("(|Hitem:[^|]+|h%[[^%]]+%]|h)")
+    if not payload then return end
+    local ok,_,native,nativeQuality=self.Client:Call("C_Item.GetItemInfo",original)
+    if not ok or not native then ok,_,native,nativeQuality=self.Client:Invoke(GetItemInfo,original) end
     local validated=ok and self:EquipmentLink(native)
-    if not validated or validated:match("|H(item:[^|]+)|h")~=original:match("|H(item:[^|]+)|h") then return end
-    return native
+    local same=validated and validated:match("|H(item:[^|]+)|h")==original:match("|H(item:[^|]+)|h")
+    local q=self:LootQuality(link,quality or (same and nativeQuality or nil))
+    local hex=chatQualityColors[q]
+    local alternate=hex and ("|c"..hex..payload.."|r")
+    if same and (native:match("^|cnIQ%d+:") or native:match("^|c%x%x%x%x%x%x%x%x")) then
+        return native,alternate or native
+    end
+    if type(link)=="string" and (link:match("^|cnIQ%d+:") or link:match("^|c%x%x%x%x%x%x%x%x")) then
+        return link,alternate or link
+    end
+    if hex then return "|cnIQ"..q..":"..payload.."|r",alternate end
 end
-function A:SendLootAnnouncement(message,preferRaidWarning,linked)
+
+function A:SendLootAnnouncement(message,preferRaidWarning,linked,alternate)
     local plain=self:PlainAnnouncementText(message)
     if not linked or #message>255 then message=plain;linked=false end
     local legacy=SendChatMessage
     local modern=self.Client:Get("C_ChatInfo.SendChatMessage")
     local used
-    local function send(fn,label,channel)
+    local function send(fn,label,channel,value)
         if type(fn)~="function" then return false end
         used=label
-        local ok,result=self.Client:Invoke(fn,message,channel)
-        return ok and result~=false
+        local ok,result=self.Client:Invoke(fn,value,channel)
+        return ok and (result==nil or result==true or result==0)
     end
-    local function sendTo(channel)
-        return send(legacy,"SendChatMessage",channel)
-            or (modern~=legacy and send(modern,"C_ChatInfo.SendChatMessage",channel)) or false
+    local function sendTo(channel,value)
+        return send(legacy,"SendChatMessage",channel,value)
+            or (modern~=legacy and send(modern,"C_ChatInfo.SendChatMessage",channel,value)) or false
     end
-
-    -- Session authority can belong to the Master Looter or recovery host.
-    -- Raid Warning still requires WoW's raid leader or assistant role.
+    local function tryLinks(channel)
+        if sendTo(channel,message) then return true end
+        if linked and alternate and alternate~=message and #alternate<=255 then return sendTo(channel,alternate) end
+        return false
+    end
+    -- Raid Warning is permission restricted. Keep the hyperlink if the
+    -- host has to fall back to ordinary raid chat.
     local channel="RAID"
     local canWarn=preferRaidWarning and self.Client:InRaid() and
         (self:IsGameLeader() or self:IsRaidAssistant(self.me))
     if canWarn then channel="RAID_WARNING" end
-    local sent=sendTo(channel)
-    if not sent and linked then
-        message=plain;linked=false;sent=sendTo(channel)
-    end
-    if not sent and channel=="RAID_WARNING" then
-        channel="RAID"
-        sent=sendTo(channel)
+    local sent=tryLinks(channel)
+    if not sent and channel=="RAID_WARNING" then channel="RAID";sent=tryLinks(channel) end
+    if not sent and linked and #plain<=255 then
+        channel=canWarn and "RAID_WARNING" or "RAID"
+        linked=false;message=plain;sent=sendTo(channel,plain)
+        if not sent and channel=="RAID_WARNING" then channel="RAID";sent=sendTo(channel,plain) end
     end
     self.lastLootAnnouncement={sent=sent,api=used or "unavailable",channel=channel,bytes=#message,linked=linked==true}
-    if not sent then self:Print("Loot Council announcement could not be sent. The loot action is still recorded.") end
+    if not sent then self:Print("Loot Council announcement could not be sent. The loot action is still recorded.")
+    elseif not linked then self:Print("The client did not accept a clickable loot link; the item name was sent instead.") end
     return sent
 end
 
-local function announceItems(self,prefix,links,suffix,preferRaidWarning)
-    if #links==0 then return end
-    -- Keep the existing concise batch announcement, reserving space for
-    -- an intact link and any "and N more" suffix. Never split a hyperlink.
-    local message=prefix
-    local linked=false
-    for i,link in ipairs(links) do
-        local separator=i>1 and ", " or ""
-        local rest=i<#links and (" and "..(#links-i).." more") or ""
-        local limit=255-#message-#separator-#rest-#suffix
-        if limit<4 then break end
-        local value=self:AnnouncementItemLink(link)
-        if not value or #value>limit then value=announcementLabel(self,link,limit) end
-        message=message..separator..value
-        linked=linked or value:find("|Hitem:",1,true)~=nil
-        if i==#links or #message+#rest+#suffix+6>255 then
-            message=message..rest;break
+local function playerName(self,name)
+    return self:FullDisplayName(name):gsub("[%c|]","")
+end
+
+-- Each chat packet has an intact item link. Do not replace later items in a
+-- large batch with an "and N more" label. Group a holder's pickups when the
+-- complete native and fallback link representations fit the chat limit.
+local function announceItems(self,prefix,items,suffix,preferRaidWarning,shortSuffix)
+    local primary,alternative=prefix,prefix
+    local count,linked=0,false
+    local function flush()
+        if count>0 then self:SendLootAnnouncement(primary..suffix,preferRaidWarning,linked,alternative..suffix) end
+        primary,alternative,count,linked=prefix,prefix,0,false
+    end
+    for _,item in ipairs(items) do
+        local value,alt=self:AnnouncementItemLink(item.link,item.quality)
+        local separator=count>0 and ", " or ""
+        local length=value and math.max(#value,#(alt or value)) or 0
+        if count>0 and (not value or math.max(#primary,#alternative)+#separator+length+#suffix>255) then flush();separator="" end
+        local tail=suffix
+        if value and #prefix+length+#tail>255 and shortSuffix then tail=shortSuffix end
+        if value and #prefix+length+#tail<=255 then
+            if tail~=suffix then
+                self:SendLootAnnouncement(prefix..value..tail,preferRaidWarning,true,prefix..(alt or value)..tail)
+            else
+                primary=primary..separator..value;alternative=alternative..separator..(alt or value)
+                count=count+1;linked=true
+            end
+        else
+            -- No safe intact hyperlink is available within the native chat
+            -- limit. Never fabricate or cut an item hyperlink.
+            flush()
+            local label=announcementLabel(self,item.link,255-#prefix-#tail)
+            self:SendLootAnnouncement(prefix..label..tail,preferRaidWarning,false)
         end
     end
-    return self:SendLootAnnouncement(message..suffix,preferRaidWarning,linked)
+    flush()
 end
 
 function A:AnnounceCouncilAward(item,corrected)
     if not item or not item.winner then return end
+    local entry=self:TrackedForItem(item)
+    local q=self:LootQuality(item.link,item.quality or (entry and entry.quality))
+    -- Automatic vendor-quality and green loot stays silent. Explicit
+    -- council awards are independent of the automatic loot filter.
+    if item.automaticAssignment and (q==nil or q<3) then return end
     local reason=item.automaticAssignment and item.awardReason or self:AwardResponseLabel(item,item.winner)
     reason=type(reason)=="string" and self:PlainAnnouncementText(reason) or ""
-    local winner=self:FullDisplayName(item.winner):gsub("[%c|]","")
+    local winner=playerName(self,item.winner)
     local prefix=corrected and "[Nause] Award corrected: " or "[Nause] "
     local qty=type(item.quantity)=="number" and item.quantity>1 and (" x"..item.quantity) or ""
-    local suffix=qty..(corrected and " now awarded to " or " awarded to ")..winner..(reason~="" and (" - "..reason) or "").."."
-    return announceItems(self,prefix,{item.link},suffix,true)
+    local short=qty..(corrected and " now awarded to " or " awarded to ")..winner.."."
+    local suffix=short:sub(1,-2)..(reason~="" and (" - "..reason) or "").."."
+    return announceItems(self,prefix,{{link=item.link,quality=q}},suffix,true,short)
 end
 
 function A:AnnounceLootAction(p,settings,trackedBefore,awardsBefore)
     local op=p.op
-    if settings.awards and automaticAwardEvents[op] and type(awardsBefore)=="number" then
+    if automaticAwardEvents[op] and type(awardsBefore)=="number" then
         for index=awardsBefore+1,#self.state.items do
             local item=self.state.items[index]
             if item.automaticAssignment and item.status=="awarded" then self:AnnounceCouncilAward(item,false) end
         end
     end
-    if settings.tracked and (op=="lootReport" or op=="bagLoot") then
-        local links={}
+    if (op=="lootReport" or op=="bagLoot") and type(trackedBefore)=="number" then
+        local holders,order={},{}
         for i=trackedBefore+1,#self.state.trackedLoot do
             local entry=self.state.trackedLoot[i]
-            if not entry.routePolicy and self:CanQueueTrackedLoot(entry) then links[#links+1]=entry.link end
-        end
-        announceItems(self,"[Nause] Tracked for council: ",links,".")
-    elseif settings.responses and (op=="open" or (op=="queueLoot" and p.release==true and not p.attach)) then
-        local links,duration={}
-        local function add(item)
-            if item and item.status=="open" then
-                links[#links+1]=item.link
-                duration=item.responseDuration
+            if not entry.routePolicy and self:CanQueueTrackedLoot(entry) and entry.holder then
+                if not holders[entry.holder] then holders[entry.holder]={};order[#order+1]=entry.holder end
+                holders[entry.holder][#holders[entry.holder]+1]=entry
             end
         end
-        if op=="open" then add(self:ItemByID(p.item))
-        else
-            for _,row in ipairs(p.entries or {p}) do
-                local entry=self:TrackedByID(row.tracked)
-                if entry then add(self:ItemByID(entry.item)) end
-            end
+        for _,holder in ipairs(order) do
+            local prefix="[Nause] "..playerName(self,holder)..(op=="bagLoot" and " added " or " picked up ")
+            announceItems(self,prefix,holders[holder],".",false)
         end
-        local suffix=duration and duration>0 and (" — "..duration.." seconds to respond.") or " — no time limit."
-        announceItems(self,"[Nause] Responses open for ",links,suffix)
-    elseif settings.awards and (op=="award" or op=="correctAward") then
+    elseif op=="award" or op=="correctAward" then
         self:AnnounceCouncilAward(self:ItemByID(p.item),op=="correctAward")
     end
 end

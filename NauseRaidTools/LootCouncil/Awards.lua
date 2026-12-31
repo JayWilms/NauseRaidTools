@@ -77,12 +77,28 @@ function A:ReduceCorrection(sender, p, item)
     return true
 end
 
+-- A final archive record is independent of the active row and can be
+-- imported even when a recipient missed the preceding award/delivery delta.
+function A:BuildAwardHistoryRecord(item)
+    local s=self.state
+    if self.demo or not s or not item.winner then return end
+    local tracked=self:TrackedForItem(item)
+    local quality=self:HistoryItemQuality(item.link,item.quality or (tracked and tracked.quality))
+    if quality==2 then return end
+    local record=self:AwardSnapshot(item)
+    record.delivery,record.deliveryRevision=self.Copy(item.delivery),item.delivery and item.delivery.revision or 0
+    record.key,record.item,record.revision=(s.historyID or s.id)..":"..item.id,item.link,item.awardRevision or 1
+    record.quality,record.quantity=quality,item.quantity
+    record.original=self.Copy(item.originalAward or record)
+    record.corrections=self.Copy(item.corrections or {})
+    return record
+end
+
 -- One stable record per item. Reassignment moves its ownership rather than adding loot.
 function A:UpsertAward(item)
     local s = self.state
     if self.demo or not s or not item.winner then return end
     self:InitStorage()
-    self:PruneGreenHistory()
     local tracked=self.TrackedForItem and self:TrackedForItem(item)
     local quality=self:HistoryItemQuality(item.link,item.quality or (tracked and tracked.quality))
     if quality==2 then return end
@@ -94,13 +110,8 @@ function A:UpsertAward(item)
             index = i; break
         end
     end
-    local record = self:AwardSnapshot(item)
-    record.delivery, record.deliveryRevision = self.Copy(item.delivery), item.delivery and item.delivery.revision or 0
-    record.key, record.item, record.revision = key, item.link, revision
-    record.quality=quality
-    record.quantity=item.quantity
-    record.original = self.Copy(item.originalAward or record)
-    record.corrections = self.Copy(item.corrections or {})
+    local record=self:BuildAwardHistoryRecord(item)
+    if not record then return end
     if index then history[index] = record else history[#history + 1] = record end
     self.tierAwardHistory=nil
     table.sort(history, function(a, b)
@@ -125,7 +136,7 @@ end
 
 function A:OpenCorrection()
     self:BuildUI()
-    local item = self.state and self:ItemByID(self.selectedItem or 1)
+    local item = self.state and self:ItemByID(self.selectedItem)
     if not self:IsMaster() or not item or item.status ~= "awarded" then return end
     local candidates, target = self:CorrectionCandidates(item), self.selectedCandidate
     local valid = false
@@ -180,7 +191,7 @@ function A:CanAwardCandidate(item,target)
 end
 
 function A:ReviewAward(target)
-    local item=self.state and self:ItemByID(self.selectedItem or 1)
+    local item=self.state and self:ItemByID(self.selectedItem)
     if not self:CanAwardCandidate(item,target) then return end
     local revision=self:CandidateResponseRevision(item,target)
     local status=revision==0 and "\nNo response recorded." or ""

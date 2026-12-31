@@ -16,6 +16,8 @@ function S:RestoreSharedLootUI()
         if type(info.shown)=="boolean" then control:SetShown(info.shown) end
     end
     dirty=false
+    local p=A.ui and A.ui.lootPanels and A.ui.lootPanels.timer
+    if p then for _,row in ipairs(p.rows) do row.lootLabelKey,row.lootHolderKey=nil,nil end end
 end
 local canView=A.CanViewLoot
 function A:CanViewLoot()

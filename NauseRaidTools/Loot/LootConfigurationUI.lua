@@ -147,7 +147,11 @@ function A:BuildLootConfigurationUI(u,window,text,button,edit,dropdown,position,
         local c=A:LootConfiguration();c.bossPrompt=not c.bossPrompt;A:SaveLootConfiguration(c)
     end);switch(u.lootBossPrompt)
     row(collection,"Loot Distribution Prompt","Show newly collected council loot after a corpse closes. Distribute now or leave it in the timer.",144,u.lootBossPrompt,76)
-    u.lootRoutingStatus=text(collection,"",11,0,-213,690);position(u.lootRoutingStatus,collection,0,213,function(w) return w end,44);u.lootRoutingStatus:Hide()
+    u.lootAutoArchive=button(collection,"",0,0,76,function()
+        A:Act("archiveSetting",{enabled=not A:LootConfiguration().autoArchive})
+    end);switch(u.lootAutoArchive)
+    row(collection,"Automatic Archiving","Move confirmed deliveries to History after 2 minutes (sooner near active capacity). Pending or uncertain deliveries stay active.",216,u.lootAutoArchive,76)
+    u.lootRoutingStatus=text(collection,"",11,0,-285,690);position(u.lootRoutingStatus,collection,0,285,function(w) return w end,44);u.lootRoutingStatus:Hide()
     local rules=group("rules")
     u.lootQualityRows={}
     for i=1,6 do
@@ -285,7 +289,7 @@ function A:LayoutLootConfiguration()
     local tab=self:ActiveSettingsTab("Loot Configuration")
     local selected=tab and tab[2] or "collection"
     for _,key in ipairs({"collection","rules","exceptions"}) do
-        local height=key=="collection" and (u.lootRoutingStatus:IsShown() and 263 or 204) or key=="rules" and ruleHeight or (138+(u.lootExceptionSize or 0)*34)
+        local height=key=="collection" and (u.lootRoutingStatus:IsShown() and 335 or 276) or key=="rules" and ruleHeight or (138+(u.lootExceptionSize or 0)*34)
         local group=u.lootConfigGroups[key]
         at(group,0,0,body,height);group:SetShown(selected==key)
         if selected==key then y=height end
@@ -326,6 +330,7 @@ function A:RenderLootConfigurationUI()
     u.lootAutomatic:SetEnabled(editable)
     self:SetSettingsToggle(u.lootAutomatic,c.automatic)
     u.lootBossPrompt:SetEnabled(editable);self:SetSettingsToggle(u.lootBossPrompt,c.bossPrompt)
+    u.lootAutoArchive:SetEnabled(editable);self:SetSettingsToggle(u.lootAutoArchive,c.autoArchive)
     local pending,failed=0,0
     for _,intent in pairs(self.state and self.state.corpseRoutes or {}) do
         if intent.failed or (not intent.finished and self.Client:ServerTime()-intent.time>60) then failed=failed+1
@@ -334,6 +339,7 @@ function A:RenderLootConfigurationUI()
     local summary=(pending>0 or failed>0) and ("Corpse assignments: "..pending.." awaiting verification, "..failed.." unresolved") or ""
     local status=self.demo and "Test mode: physical distribution disabled" or self.lootRoutingStatus or ""
     if summary~="" then status=status~="" and (status.." | "..summary) or summary end
+    if self.archiveBlockedReason then status=status~="" and (status.." | "..self.archiveBlockedReason) or self.archiveBlockedReason end
     u.lootRoutingStatus:SetText(status)
     u.lootRoutingStatus:SetShown(status~="")
     for i,row in ipairs(u.lootQualityRows) do

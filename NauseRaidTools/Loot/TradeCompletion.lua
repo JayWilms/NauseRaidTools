@@ -47,22 +47,62 @@ function A:RememberTradeOffer(intent,slot)
     self.tradeOfferSlots[slot]=self.Copy(intent)
     self.acceptedTrade=nil
 end
+-- Some clients clear trade slots/accept flags before sending the success event.
+-- Preserve the accepted snapshot for that short cleanup transition only.
+function A:TradeSlotsCleared()
+    for slot=1,6 do
+        local link,ok=read(GetTradePlayerItemLink,slot)
+        if not ok or link~=nil and link~="" then return false end
+    end
+    return true
+end
 function A:CaptureAcceptedTrade(playerAccepted,targetAccepted)
+    local prior=self.acceptedTrade
     self.acceptedTrade=nil
     if issecretvalue and (issecretvalue(playerAccepted) or issecretvalue(targetAccepted)) then return end
-    if playerAccepted~=1 and playerAccepted~=true and targetAccepted~=1 and targetAccepted~=true then return end
+    if playerAccepted~=1 and playerAccepted~=true and targetAccepted~=1 and targetAccepted~=true then
+        if prior and self:TradeSlotsCleared() then
+            prior.expires=math.min(prior.expires or math.huge,self.Client:Uptime()+3);self.acceptedTrade=prior
+        end
+        return
+    end
     local partner=self:TradePartner()
     if not partner or not self.state then return end
-    local copies={}
+    local copies,used,matchedSlots={},{},{}
     for slot,intent in pairs(self.tradeOfferSlots or {}) do
         local link,ok=read(GetTradePlayerItemLink,slot)
         if ok and baseID(link) and baseID(link)==baseID(intent.link) and intent.target==partner and self:TradeIntentValid(intent) then
+            used[intent.guid]=true;matchedSlots[slot]=true
             copies[#copies+1]={guid=intent.guid,tracked=intent.tracked or self:TrackedByGUID(intent.guid).id,
                 expectedRevision=intent.deliveryRevision,expectedAwardRevision=intent.awardRevision,expectedWinner=partner}
         end
     end
+    -- Manual drag-and-drop: infer only a unique exact item payload for this
+    -- recipient, then independently verify that exact GUID left the bags.
+    for slot=1,6 do
+        if not matchedSlots[slot] then
+            local link,ok=read(GetTradePlayerItemLink,slot)
+            local payload=ok and type(link)=="string" and link:match("|H(item:[^|]+)|h")
+            if payload then
+                local match,count=nil,0
+                for _,entry in ipairs(self.state.trackedLoot or {}) do
+                    local item=entry.item and self:ItemByID(entry.item)
+                    if entry.guid and not used[entry.guid] and not entry.manual and entry.verifiedHolder==true
+                        and entry.holder==self.me and entry.delivery~="delivered" and type(entry.link)=="string"
+                        and entry.link:match("|H(item:[^|]+)|h")==payload and item and item.status=="awarded" and item.winner==partner then
+                        match,count=entry,count+1
+                    end
+                end
+                if count==1 then
+                    local item=self:ItemByID(match.item)
+                    used[match.guid]=true
+                    copies[#copies+1]={guid=match.guid,tracked=match.id,expectedRevision=match.deliveryRevision,expectedAwardRevision=item.awardRevision or 1,expectedWinner=partner}
+                end
+            end
+        end
+    end
     if #copies==0 then
-        self.tradeConfirmationStatus="No recorded NRT offers matched at acceptance"
+        self.tradeConfirmationStatus="No unique tracked offers matched at acceptance"
         return
     end
     self.tradeConfirmationStatus="Accepted "..#copies.." recorded offer(s)"
@@ -86,7 +126,11 @@ function A:TradeCompletionEvent(event,...)
     elseif event=="TRADE_PLAYER_ITEM_CHANGED" or event=="TRADE_TARGET_ITEM_CHANGED" or event=="TRADE_MONEY_CHANGED" then
         -- Changes before closure invalidate acceptance. Do not discard a final
         -- snapshot when the game clears slots while hiding the native frame.
-        if self:TradePartner() then self.acceptedTrade=nil end
+        if self:TradePartner() then
+            if self.acceptedTrade and self:TradeSlotsCleared() then
+                self.acceptedTrade.expires=math.min(self.acceptedTrade.expires or math.huge,self.Client:Uptime()+3)
+            else self.acceptedTrade=nil end
+        end
     elseif event=="TRADE_REQUEST_CANCEL" then self.acceptedTrade=nil
     elseif event=="TRADE_CLOSED" then
         if self.acceptedTrade and not self.acceptedTrade.expires then self.acceptedTrade.expires=A.Client:Uptime()+10 end
@@ -108,25 +152,73 @@ function A:TradeCompletionEvent(event,...)
             receipt.op,receipt.sid,receipt.token="tradeReceipt",snapshot.sid,snapshot.token
             receipt.completedAt=A.Client:ServerTime()
             local key=receipt.token..":"..receipt.guid
-            self.pendingTradeReceipts[key]={receipt=receipt,verifyUntil=A.Client:Uptime()+10,retryUntil=A.Client:Uptime()+70,nextSend=0}
+            self.pendingTradeReceipts[key]={receipt=receipt,verifyUntil=A.Client:Uptime()+10,retryUntil=A.Client:Uptime()+180,nextSend=0}
         end
         self:TickTradeCompletions()
     elseif event=="BAG_UPDATE_DELAYED" then self:TickTradeCompletions() end
 end
+-- Save only native-success receipts whose exact GUID has been verified absent.
+-- No accepted-but-unverified offer, open trade or automated action is restored.
+function A:TradeReceiptJournal()
+    local db=NauseRaidToolsDB
+    if self~=A or not self.me or type(db)~="table" then return end
+    db.pendingTradeReceipts=type(db.pendingTradeReceipts)=="table" and db.pendingTradeReceipts or {}
+    db.pendingTradeReceipts[self.me]=type(db.pendingTradeReceipts[self.me])=="table" and db.pendingTradeReceipts[self.me] or {}
+    return db.pendingTradeReceipts[self.me]
+end
+
+function A:RestoreTradeReceiptJournal()
+    local s=self.state
+    if not s or self.recoveryPending or self.responseWorldLoading or self.demo then return end
+    local journal=self:TradeReceiptJournal()
+    if not journal then return end
+    local now=A.Client:ServerTime()
+    self.pendingTradeReceipts=self.pendingTradeReceipts or {}
+    for key,saved in pairs(journal) do
+        local receipt=type(saved)=="table" and saved.receipt
+        if type(receipt)~="table" or type(saved.expires)~="number" or now>saved.expires
+            or saved.historyID~=(s.historyID or s.id) then journal[key]=nil
+        elseif not self.pendingTradeReceipts[key] or self.pendingTradeReceipts[key].receipt.sid~=s.id then
+            local restored=self.Copy(receipt);restored.sid=s.id
+            if self:DeliveryReceiptContextValid(restored) and self:TradeGUIDPresent(restored.guid)~=true then
+                self.pendingTradeReceipts[key]={receipt=restored,verified=true,retryUntil=A.Client:Uptime()+math.min(600,saved.expires-now),nextSend=0}
+            else journal[key]=nil;self.pendingTradeReceipts[key]=nil end
+        end
+    end
+end
+
 function A:TickTradeCompletions()
-    if self.demo then return end
+    if self.demo or self.recoveryPending or self.responseWorldLoading or not self.state then return end
     local now=A.Client:Uptime()
+    local journal=self:TradeReceiptJournal()
+    if self.tradeJournalState~=self.state.id then
+        self.tradeJournalState=self.state.id
+        self:RestoreTradeReceiptJournal()
+    end
     if self.acceptedTrade and self.acceptedTrade.expires and now>self.acceptedTrade.expires then self.acceptedTrade=nil end
     for key,pending in pairs(self.pendingTradeReceipts or {}) do
         local receipt=pending.receipt
         local entry=self.state and receipt.sid==self.state.id and self:TrackedByID(receipt.tracked)
-        if entry and entry.delivery=="delivered" and entry.deliveryToken==receipt.token and entry.deliveredBy==self.me then
+        local handover=entry and entry.lastHandover
+        local receivedByHandover=entry and entry.delivery=="delivered" and entry.deliveryMethod=="bag_handover"
+            and entry.deliveredTo==receipt.expectedWinner and entry.holder==receipt.expectedWinner
+            and handover and handover.from==self.me and handover.to==receipt.expectedWinner
+            and handover.previousRevision==receipt.expectedRevision and entry.deliveryRevision==receipt.expectedRevision+1
+        if entry and entry.delivery=="delivered" and ((entry.deliveryToken==receipt.token and entry.deliveredBy==self.me) or receivedByHandover) then
             self.tradeConfirmationStatus="Delivery receipt confirmed"
             self.pendingTradeReceipts[key]=nil
+        elseif not entry and self.state and receipt.sid==self.state.id and self.state.retiredGUIDs and self.state.retiredGUIDs[receipt.guid] then
+            self.tradeConfirmationStatus="Confirmed delivery archived by host";self.pendingTradeReceipts[key]=nil
         elseif not self:DeliveryReceiptContextValid(receipt) then self.pendingTradeReceipts[key]=nil
         else
             if not pending.verified then
                 pending.verified=self:TradeGUIDPresent(receipt.guid)==false
+                if pending.verified and journal then
+                    -- Keep verified evidence available across a prolonged
+                    -- communications delay, including the recovery period.
+                    pending.retryUntil=now+600
+                    journal[key]={receipt=self.Copy(receipt),historyID=self.state.historyID or self.state.id,expires=A.Client:ServerTime()+600}
+                end
                 if not pending.verified and now>pending.verifyUntil then
                     self.tradeConfirmationStatus="Exact bag copy transfer could not be verified"
                     self:Print("Trade finished, but the exact item transfer could not be verified. Delivery stays pending for review.")
@@ -145,5 +237,6 @@ function A:TickTradeCompletions()
                 end
             end
         end
+        if journal and not self.pendingTradeReceipts[key] then journal[key]=nil end
     end
 end
