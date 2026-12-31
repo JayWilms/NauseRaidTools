@@ -24,7 +24,8 @@ function A:RenderLootWindows(...)
 end
 local ranked=S.RankedRolls
 function S:RankedRolls(s,roster)
-    local r=s and s.round;if not r then return {} end
+    local r=s and s.round
+    if not r then self.rankedRound,self.rankedKey,self.rankedCache=nil,nil,nil;return {} end
     local key=tostring(r.epoch)..":"..#r.attempts..":"..A.Encode(r.passed)..":"..A.Encode(roster)
     if self.rankedRound~=r or self.rankedKey~=key then self.rankedRound=r;self.rankedKey=key;self.rankedCache=ranked(self,s,roster) end
     return self.rankedCache
@@ -45,7 +46,27 @@ local function consumedSignature(s)
     end
     return A.Encode(counts)
 end
+-- Do not keep a full old reservation baseline or one search cache per raid.
+-- Keep the live roll, imported reservations and persisted award history intact.
+function S:PruneDisplayCaches()
+    local s=self.session;local sid=s and s.id
+    if self.memorySessionID~=sid then
+        self.memorySessionID=sid
+        self.browserCache,self.browserCacheCount,self.browserOptionCache=nil,nil,nil
+        self.rankedRound,self.rankedKey,self.rankedCache=nil,nil,nil
+        for key in pairs(self.popupSessions or {}) do if key~=sid then self.popupSessions[key]=nil end end
+        for key in pairs(self.seenPugLoot or {}) do
+            if not sid or key:sub(1,#sid+1)~=sid..":" then self.seenPugLoot[key]=nil end
+        end
+        for name,row in pairs(self.requestResults or {}) do if row.sid~=sid then self.requestResults[name]=nil end end
+    end
+    if not s or self.sentSID~=sid then
+        self.sentSID,self.sentPublic,self.syncTargets,self.syncDue=nil,nil,nil,nil
+    end
+    if not s or not s.round then self.rankedRound,self.rankedKey,self.rankedCache=nil,nil,nil end
+end
 function S:Render()
+    self:PruneDisplayCaches()
     local s=self.session;local previous=self.paintSignatures or {};self.paintSignatures=previous
     local identity=s and s.id or "none"
     local function paint(key,value,fn)

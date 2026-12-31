@@ -6,17 +6,22 @@ local function buildEditor(parent,text,button,settings)
     local editor={parent=parent,rows={},settings=settings}
     local x=settings and 0 or 20
     local top=settings and 0 or 53
-    editor.heading=text(parent,"",14,x,-top,452);editor.heading:SetHeight(20)
-    editor.help=text(parent,"Select the body slots you want. Tokens can be used for either role's set. Save an empty selection if you do not want tier.",11,x,-top-28,452)
+    editor.heading=text(parent,"",14,x,-top,452);editor.heading:SetHeight(20);editor.heading:SetShown(not settings)
+    editor.help=text(parent,"Select the body slots you want. Tokens can be used for either role's set. Save an empty selection if you do not want tier.",11,x,-top-(settings and 38 or 28),452)
     editor.help:SetHeight(48);editor.help:SetJustifyV("TOP")
-    editor.selector=button(parent,"Select tier",x,-top-80,452,function() end)
+    editor.selector=button(parent,"Select tier",x,-top-(settings and 0 or 80),452,function() end)
     A:BindSettingsDropdown(editor.selector,function()
         local choices={}
         for _,id in ipairs(A.tierCatalogOrder) do choices[#choices+1]={A.tierCatalog[id].label,id} end
         return choices
-    end,function(id) A:LoadTierGoalEditor(editor,id) end,button,452)
+    end,function(id)
+        if id==editor.id then return end
+        if editor.settings and A:PromptSettingsNavigation("Tier Goals",nil,id) then return end
+        A:LoadTierGoalEditor(editor,id)
+        if editor.settings then A:RefreshSettingsContext() end
+    end,button,452)
     editor.selector:SetShown(settings)
-    editor.rowY=top+(settings and 120 or 85)
+    editor.rowY=top+(settings and 96 or 85)
     -- Stable controls for any supported set of body slots. Only relevant ones
     -- are made visible, and the footer follows the number of rows.
     for i=1,#A.tierInventorySlots do
@@ -26,6 +31,7 @@ local function buildEditor(parent,text,button,settings)
             local bit=2^(slot-1)
             editor.mask=editor.mask+(A:TierMaskHas(editor.mask,slot) and -bit or bit)
             A:RenderTierGoalEditor(editor)
+            if settings then A:RefreshSettingsContext() end
         end)
         b:SetHeight(36)
         b.slotArt=b:CreateTexture(nil,"ARTWORK")
@@ -40,18 +46,23 @@ local function buildEditor(parent,text,button,settings)
     editor.target=text(parent,"",14,x,0,452);editor.target:SetHeight(22)
     editor.feedback=text(parent,"",11,x,0,452);editor.feedback:SetHeight(20)
     editor.postpone=button(parent,settings and "Discard Changes" or "Postpone",x,0,220,function()
-        if settings then A:LoadTierGoalEditor(editor,editor.id)
+        if settings then A:LoadTierGoalEditor(editor,editor.id);A:RefreshSettingsContext()
         else parent:Hide() end
     end)
     editor.save=button(parent,"Save",x+232,0,220,function()
+        if settings and editor.savedMask~=A:LocalTierGoal(editor.id) then
+            editor.feedback:SetText("Saved goals changed. Discard changes to reload them.");return
+        end
         if not editor.id or not A:SaveTierGoal(editor.id,editor.mask) then
             editor.feedback:SetText("Unable to save: character not ready.");return
         end
         editor.feedback:SetText("Tier goals saved.")
-        if settings then A:RenderTierGoalEditor(editor)
+        editor.savedMask=editor.mask
+        if settings then A:RenderTierGoalEditor(editor);A:RefreshSettingsContext()
         else
             parent:Hide()
-            if A.ui and A.ui.tierGoalSettings then A:LoadTierGoalEditor(A.ui.tierGoalSettings,editor.id) end
+            local other=A.ui and A.ui.tierGoalSettings
+            if other and other.id==editor.id and other.mask==(other.savedMask or 0) then A:LoadTierGoalEditor(other,editor.id) end
         end
         if A.Render then A:Render() end
     end)
@@ -62,7 +73,8 @@ end
 function A:LoadTierGoalEditor(editor,id)
     if not editor then return end
     local def=self.tierCatalog[id];if not def then return end
-    editor.id,editor.def,editor.mask=id,def,self:LocalTierGoal(id) or 0
+    editor.savedMask=self:LocalTierGoal(id)
+    editor.id,editor.def,editor.mask=id,def,editor.savedMask or 0
     editor.feedback:SetText("")
     self:RenderTierGoalEditor(editor)
 end

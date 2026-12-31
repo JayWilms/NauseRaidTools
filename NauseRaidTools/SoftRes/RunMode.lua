@@ -7,7 +7,7 @@ function S:CanChooseRun()
     if not A:IsLeader() or not A.Client:InRaid() then return false,"Only the current raid leader can start a run." end
     if A.demo then return false,"Leave solo test mode before starting a live run." end
     if A.state or self.session then return false,"End the current run before choosing another run type." end
-    if not A.Client:ClockReady() then return false,"Client clocks unavailable. Use Settings > Advanced > Diagnostics." end
+    if not A.Client:ClockReady() then return false,"Client clocks unavailable. Use Settings > Advanced > Help & Diagnostics." end
     return true
 end
 function S:ChooseRun(mode,limit)

@@ -12,16 +12,16 @@ local function positionHeight(self,p)
     end
     return p.height
 end
-local pageOrder={"Session","Raid Tools","Tier Goals","Loot Configuration","Responses","Council","Alerts","Display","Profiles","Advanced"}
-local pageLabels={Profiles="Raid Profiles",["Loot Configuration"]="Loot Rules"}
+local pageOrder={"Session","Council","Loot Configuration","Responses","Raid Tools","Tier Goals","Display","Advanced"}
+local pageLabels={["Loot Configuration"]="Loot Rules"}
 local settingsSubpages={
-    Session={{"Raid Session"},{"Before the Raid","Before the Raid"},{"Session Recovery"}},
-    ["Raid Tools"]={{"Raid Controls"},{"Auto Invite"},{"Buff Reminders","Assigned Buff Reminders"},{"Raid Check Requirements"}},
-    ["Loot Configuration"]={{"Collection","collection"},{"Quality Rules","rules"},{"Item Exceptions","exceptions"}},
+    Session={{"Raid Session"},{"Before the Raid"},{"Raid Profiles","Saved Raid Profiles"},{"Recovery & Sync","Session Recovery"}},
+    ["Raid Tools"]={{"Raid Check","Raid Check Controls","Raid Check Requirements"},{"Auto Invite"},{"Assignments & Buff Reminders","Assignments","Assigned Buff Reminders"}},
+    ["Loot Configuration"]={{"Collection","collection"},{"Quality Rules","rules"},{"Item Exceptions","exceptions"},{"Trade Alerts","alerts"}},
     Responses={{"Timing","timing"},{"Raid Choices","raid"},{"Colours & Preview","personal"}},
-    Council={{"Membership","Saved Council"},{"Master Looter"},{"Voting Rules"}},
-    Display={{"Appearance","Text Size","Response Tooltip"},{"Window Layouts"},{"Window Behaviour","Window Behaviour","Reset Layouts"}},
-    Advanced={{"Test Modes"},{"Troubleshooting","Session Sync","Addon Versions","Diagnostics"}},
+    Council={{"Membership","Saved Council"},{"Loot Roles","Master Looter","Backup Raid Assistant"},{"Voting Rules"}},
+    Display={{"Appearance","Text Size"},{"Window Layouts","Window Layouts","Response Tooltip"},{"Window Behaviour","Window Behaviour","Reset Layouts"}},
+    Advanced={{"Test Modes"},{"Help & Diagnostics","Help","Diagnostics"}},
 }
 
 local function showsSettingsGroup(tab,name)
@@ -244,8 +244,9 @@ function A:RenderCouncilMemberRows()
     local belowMembers=bottom+100
     for _,p in ipairs(u.councilBelowPositions) do p.y=p.councilBaseY+belowMembers end
     u.councilMasterSection.start=belowMembers
-    u.councilVotingSection.start=belowMembers+165
-    u.councilSettingsContent:SetHeight(575+belowMembers)
+    u.councilBackupSection.start=belowMembers+170
+    u.councilVotingSection.start=belowMembers+300
+    u.councilSettingsContent:SetHeight(710+belowMembers)
     u.councilRowsShown=count
 end
 
@@ -336,9 +337,9 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     self:StyleActionButton(u.finish,"danger")
 
     section(session,"Before the Raid",222)
-    row(session,"Loot Readiness","Review addon replies, loot roles and your recovery backup.",260,u.readiness,180)
-    local help=button(session,"Guild Member Help",0,0,230,function() A:ShowRaidMemberHelp() end)
-    position(help,session,0,320,230,28)
+    u.readiness:SetText("Check Addons")
+    u.readiness:SetScript("OnClick",function() A:ShowAddonReadiness() end)
+    row(session,"Addon & Loot Readiness","Check installed versions and group replies. Loot controllers also see loot roles, session sync and recovery readiness.",260,u.readiness,180)
 
     section(session,"Session Recovery",384)
     u.resume:SetText("Resume Saved Session")
@@ -357,20 +358,13 @@ function A:BuildSettingsUI(u,window,text,button,edit)
         if loot:IsShown() then A:FocusWindow(loot) end
     end)
     position(u.reviewRecoveredLoot,session,0,560,210,28)
-    u.recoveryAssistant=button(session,"No Raid Assistant Selected",0,0,210,function() end)
-    dropdown(u.recoveryAssistant,function()
-        local choices={{"Clear selection",false}}
-        for _,choice in ipairs(A:RaidMemberChoices()) do
-            if A:IsRaidAssistant(choice[2]) then choices[#choices+1]=choice end
-        end
-        return choices
-    end,function(name) A:Act("recoveryAssistant",{target=name}) end)
-    row(session,"Backup Raid Assistant","Receives a private recovery copy for use if the Raid Leader and Master Looter are unavailable.",606,u.recoveryAssistant,210)
-    session:SetHeight(675)
+    u.settingsResync=button(session,"Resynchronise",0,0,180,function() A:RequestSync() end)
+    row(session,"Session Sync","Request the latest loot and voting state from the session host.",606,u.settingsResync,180)
+    session:SetHeight(680)
     u.raidMemberHelp=window("NauseRaidToolsMemberHelp","Guild Member Help",600,506,true)
     local helpSections={
         {"Raid Setup","Your Raid Leader configures the session, loot roles and council."},
-        {"Your Response Colours","Open Settings > Responses > Your Response Colours to choose your own response colours. These are personal to you."},
+        {"Your Response Colours","Open Settings > Responses > Colours & Preview to choose your own response colours. These are personal to you."},
         {"Responding To Loot","Responses open when the Master Looter queues loot. Choose your response and add a note if needed. To reopen, type /nrt and click Responses, or use /nrt responses."},
         {"Your Windows","Settings > Display controls your personal window layout. Loot and Timer show tracked items and pending deliveries."},
     }
@@ -384,11 +378,11 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     button(u.raidMemberHelp,"Close",200,-456,200,function() u.raidMemberHelp:Hide() end)
     self:BuildRaidSetupUI(u,window,text,button)
     local raidTools=u.settingsPages["Raid Tools"].content
-    section(raidTools,"Raid Controls",0)
+    section(raidTools,"Raid Check Controls",0)
     local openRaidCheck=button(raidTools,"Open Raid Check",0,0,220,function() A:ShowRaidChecks() end)
     position(openRaidCheck,raidTools,0,38,220,30)
     u.openAssignments=button(raidTools,"Assignments",0,0,220,function() A:ShowAssignments() end)
-    position(u.openAssignments,raidTools,230,38,220,30)
+
     u.readyCheckSlashToggle=button(raidTools,"",0,0,76,function()
         if A:SetReadyCheckSlashCommands(not A:ReadyCheckSlashCommandsEnabled()) then A:RenderSettings() end
     end)
@@ -416,16 +410,18 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     row(raidTools,"Whisper keyword","One word; capitals are ignored. Match the whole message. Default: inv.",294,keyword,200)
     u.autoInviteStatus=description(raidTools,"",504)
 
-    section(raidTools,"Assigned Buff Reminders",574)
-    description(raidTools,"Personal reminders for the buffs you are assigned to provide. They hide in combat and refresh afterwards.",610)
+    section(raidTools,"Assignments",574)
+    position(u.openAssignments,raidTools,0,610,220,30)
+    section(raidTools,"Assigned Buff Reminders",660)
+    description(raidTools,"Personal reminders for the buffs you are assigned to provide. They hide in combat and refresh afterwards.",696)
     u.buffReminderToggles={}
-    for _,item in ipairs({{"enabled","Show rebuff reminders","Show confirmed missing buffs from your whole-raid assignments. Unreadable players are not called missing.",654},{"expiring","Warn before expiry","Also remind you when an assigned buff has less than one minute remaining.",724}}) do
+    for _,item in ipairs({{"enabled","Show rebuff reminders","Show confirmed missing buffs from your whole-raid assignments. Unreadable players are not called missing.",740},{"expiring","Warn before expiry","Also remind you when an assigned buff has less than one minute remaining.",810}}) do
         local key=item[1]
         local control=button(raidTools,"",0,0,76,function() local settings=A:BuffReminderSettings();A:SetBuffReminderSetting(key,not settings[key]) end)
         switch(control);u.buffReminderToggles[key]=control;row(raidTools,item[2],item[3],item[4],control,76)
     end
-    section(raidTools,"Raid Check Requirements",810)
-    description(raidTools,"Choose which buffs and consumables count as required in your Raid Check.",850)
+    section(raidTools,"Raid Check Requirements",896)
+    description(raidTools,"Choose which buffs and consumables count as required in your Raid Check. Dim consumable suggestions are not individually required.",936)
     u.raidCheckOptionToggles={}
     for index,definition in ipairs(self.raidCheckDefinitions) do
         local key=definition.key
@@ -438,9 +434,11 @@ function A:BuildSettingsUI(u,window,text,button,edit)
             elseif definition.mana then help="Require Wisdom for mana classes. Present Wisdom is shown on any class."
             end
         end
-        row(raidTools,(definition.observe and "Require " or "")..definition.label,help,900+(index-1)*70,control,76)
+        if key=="consumable" then help="Require at least one recognised active flask or elixir, not every suggested consumable."
+        elseif key=="food" then help="Require a recognised food buff; Dragonbreath Chili alone does not satisfy this requirement." end
+        row(raidTools,key=="consumable" and "Flask or Elixir" or (definition.observe and "Require " or "")..definition.label,help,986+(index-1)*70,control,76)
     end
-    local raidCheckFooter=900+#self.raidCheckDefinitions*70+14
+    local raidCheckFooter=986+#self.raidCheckDefinitions*70+14
     description(raidTools,"Paladin requirements start off so one Paladin is not expected to supply every blessing. Enable the effects your group plans to use. Unknown data is never called missing.",raidCheckFooter)
     raidTools:SetHeight(raidCheckFooter+80)
     local display=u.settingsPages.Display.content
@@ -475,7 +473,7 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     u.lockWindows=button(display,"",0,0,76,function() A:SetWindowPositionsLocked(not A:WindowPositionsLocked()) end);switch(u.lockWindows)
     row(display,"Lock Window Positions","Lock all windows. Each title-bar padlock can override this for one window.",466,u.lockWindows,76)
     u.lootOpen=button(display,"",0,0,76,function() A:SetLootWindowAutoOpen(not A:LootWindowAutoOpen()) end);switch(u.lootOpen)
-    row(display,"Loot Window Auto-Open","Open Loot when new tracked items arrive. Tracking continues when disabled.",536,u.lootOpen,76)
+    row(display,"Auto-open Personal Loot List","Open your own Loot window when new tracked items arrive. Tracking continues when disabled.",536,u.lootOpen,76)
     u.minimapButtonToggle=button(display,"",0,0,76,function()
         A:SetMinimapButtonVisible(not A:MinimapButtonSettings().visible)
     end);switch(u.minimapButtonToggle)
@@ -498,8 +496,9 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     u.resetWindows=button(display,"Reset All Windows",0,0,180,function() A:ResetWindowLayout() end)
     position(u.resetWindows,display,function(w) return w-180 end,824,180,28)
     display:SetHeight(868)
-    local alerts=u.settingsPages.Alerts.content
-    section(alerts,"Trade Expiry Alerts",0)
+    local alerts=CreateFrame("Frame",nil,u.settingsPages["Loot Configuration"].content)
+    u.lootConfigGroups.alerts=alerts
+    label(alerts,"Trade Expiry Alerts",0):SetTextColor(.88,.77,.56)
     description(alerts,"The raid leader, Master Looter and item holder see a popup when a tracked item's trade time is running out.",36)
     u.warningTrade=button(alerts,"",0,0,76,function() local c=A:WarningSettings();c.trade=not c.trade;A:ApplyWarningSettings(c) end);switch(u.warningTrade)
     u.warningSound=button(alerts,"",0,0,76,function() local c=A:WarningSettings();c.sound=not c.sound;A:ApplyWarningSettings(c) end);switch(u.warningSound)
@@ -507,10 +506,10 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     row(alerts,"Play Alert Sound","Play a sound when a trade-expiry popup appears.",163,u.warningSound,76)
     u.warningEarly=edit(alerts,0,0,100,"");u.warningEarly.hint:Hide()
     u.warningUrgent=edit(alerts,0,0,100,"");u.warningUrgent.hint:Hide()
-    section(alerts,"Warning Timing",254)
+    label(alerts,"Warning Timing",254):SetTextColor(.88,.77,.56)
     row(alerts,"Early Warning","Minutes remaining. Default is 15.",292,u.warningEarly,100)
     row(alerts,"Urgent Warning","Minutes remaining. Set this below Early Warning. Default is 5.",365,u.warningUrgent,100)
-    u.warningApply=button(alerts,"Apply Thresholds",0,0,180,function() local c=A:WarningSettings();c.early=(tonumber(u.warningEarly:GetText()) or -1)*60;c.urgent=(tonumber(u.warningUrgent:GetText()) or -1)*60;if A:ApplyWarningSettings(c) then u.warningEarly:ClearFocus();u.warningUrgent:ClearFocus();A:SettingsFeedback("Warning thresholds applied.","Alerts") end end)
+    u.warningApply=button(alerts,"Apply Thresholds",0,0,180,function() local c=A:WarningSettings();c.early=(tonumber(u.warningEarly:GetText()) or -1)*60;c.urgent=(tonumber(u.warningUrgent:GetText()) or -1)*60;if A:ApplyWarningSettings(c) then u.warningEarly:ClearFocus();u.warningUrgent:ClearFocus();A:SettingsFeedback("Warning thresholds applied.","Loot Configuration",4) end end)
     position(u.warningApply,alerts,function(w) return w-180 end,446,180,28)
     description(alerts,"These thresholds also colour the Timer bars. A popup needs a known remaining trade time.",498);alerts:SetHeight(560)
     local council=u.settingsPages.Council.content;u.councilSettingsContent=council;u.councilSettingsScroll=u.settingsScrolls.Council
@@ -528,16 +527,27 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     u.councilName:Hide();u.councilName.hint:Hide()
     u.toggleCouncil:Hide();u.councilMemberPicker:Hide();u.councilList:Hide()
     self:BuildCouncilMemberRows(council,button,text,dropdown)
-    local _,votingSection=section(council,"Voting Rules",165)
+    local _,backupSection=section(council,"Backup Raid Assistant",170)
+    u.councilBackupSection=backupSection
+    u.recoveryAssistant=button(council,"No Raid Assistant Selected",0,0,210,function() end)
+    dropdown(u.recoveryAssistant,function()
+        local choices={{"Clear selection",false}}
+        for _,choice in ipairs(A:RaidMemberChoices()) do
+            if A:IsRaidAssistant(choice[2]) then choices[#choices+1]=choice end
+        end
+        return choices
+    end,function(name) A:Act("recoveryAssistant",{target=name}) end)
+    row(council,"Recovery Backup","Receives a private recovery copy for use if the Raid Leader and Master Looter are unavailable.",209,u.recoveryAssistant,210)
+    local _,votingSection=section(council,"Voting Rules",300)
     u.councilVotingSection=votingSection
-    switch(u.selfVotes);row(council,"Allow self-voting","Council members may vote for themselves.",208,u.selfVotes,76)
+    switch(u.selfVotes);row(council,"Allow self-voting","Council members may vote for themselves.",343,u.selfVotes,76)
     dropdown(u.ruleLimit,{{"1 Candidate",1},{"2 Candidates",2},{"3 Candidates",3}},function(v) A:UpdateVotingRule("limit",v) end)
-    row(council,"Candidates per item","Maximum candidates each council member can select for an item.",281,u.ruleLimit)
+    row(council,"Candidates per item","Maximum candidates each council member can select for an item.",416,u.ruleLimit)
     dropdown(u.ruleVisibility,{{"Immediately","immediate"},{"After Your Vote","own"},{"After Award","closed"}},function(v) A:UpdateVotingRule("visibility",v) end)
-    row(council,"Reveal vote totals","Choose when council members can see the results.",354,u.ruleVisibility)
+    row(council,"Reveal vote totals","Choose when council members can see the results.",489,u.ruleVisibility)
     dropdown(u.ruleNames,{{"Totals Only",false},{"Show Voter Names",true}},function(v) A:UpdateVotingRule("names",v) end)
-    row(council,"Voter identities","Controls whether revealed results include voter names.",427,u.ruleNames)
-    description(council,"The Raid Leader votes if they are the Master Looter or a council member. Active rounds lock manual membership and voting rules, except council membership in shared tests.",505);council:SetHeight(575)
+    row(council,"Voter identities","Controls whether revealed results include voter names.",562,u.ruleNames)
+    description(council,"The Raid Leader votes if they are the Master Looter or a council member. Active rounds lock manual membership and voting rules, except council membership in shared tests.",640);council:SetHeight(710)
     u.councilBelowPositions={}
     for i=councilBelowStart,#u.settingsPositions do
         local p=u.settingsPositions[i];p.councilBaseY=p.y
@@ -609,16 +619,16 @@ function A:BuildSettingsUI(u,window,text,button,edit)
         p.label=text(p,"",12,6,-8,170);p.label:SetJustifyH("CENTER");p.label:SetMaxLines(1);p:EnableMouse(false);u.previewButtons[i]=p
     end
     u.saveProfile:SetText("Save Profile");u.loadProfile:SetText("Load Profile");u.deleteProfile:SetText("Delete Profile")
-    local profiles=u.settingsPages.Profiles.content
-    section(profiles,"Saved Raid Profiles",0)
-    description(profiles,"Save council, loot rules, response timing and voting settings together. Load a profile before opening Loot Council Setup.",30)
+    local profiles=session
+    section(profiles,"Saved Raid Profiles",720)
+    description(profiles,"Save loot roles, council, loot rules, responses, voting rules and trade warnings. Load a profile before starting Loot Council Setup.",750)
     u.profileSelector=button(profiles,"Select a Profile",0,0,260,function() end)
     dropdown(u.profileSelector,function() local choices={};for n in pairs(NauseRaidToolsDB.profiles or {}) do choices[#choices+1]={n,n} end;table.sort(choices,function(a,b) return a[1]<b[1] end);return choices end,function(n) u.profileName:SetText(n);u.profileSelector:SetText(n) end)
-    position(u.profileSelector,profiles,0,95,function(w) return w end,30)
-    position(u.profileName,profiles,0,180,function(w) return w end,30);u.profileName.hint:Hide();label(profiles,"Profile Name",145)
-    for i,key in ipairs({"saveProfile","loadProfile","deleteProfile"}) do local index=i;position(u[key],profiles,function(w) return (index-1)*(w+10)/3 end,240,function(w) return (w-20)/3 end,30) end
-    position(u.profileList,profiles,0,305,function(w) return w end,110)
-    description(profiles,"During a session, the Raid Leader can load a profile when voting rules are unlocked. Personal colours stay with your character.",450);profiles:SetHeight(530)
+    position(u.profileSelector,profiles,0,815,function(w) return w end,30)
+    position(u.profileName,profiles,0,900,function(w) return w end,30);u.profileName.hint:Hide();label(profiles,"Profile Name",865)
+    for i,key in ipairs({"saveProfile","loadProfile","deleteProfile"}) do local index=i;position(u[key],profiles,function(w) return (index-1)*(w+10)/3 end,960,function(w) return (w-20)/3 end,30) end
+    position(u.profileList,profiles,0,1025,function(w) return w end,110)
+    description(profiles,"During a session, the Raid Leader can load a profile when voting rules are unlocked. The current recovery assistant stays unchanged. Personal settings are not overwritten.",1170);profiles:SetHeight(1250)
     local advanced=u.settingsPages.Advanced.content
     section(advanced,"Test Modes",0)
     u.addTestModeButton=function(title,help,y,action)
@@ -628,23 +638,22 @@ function A:BuildSettingsUI(u,window,text,button,edit)
         return control
     end
     u.lootCouncilTest=u.addTestModeButton("Loot Council Test","Uses the existing council simulation: solo outside a group, shared testing with a group.",40,function() A:ToggleCouncilTest() end)
-    u.testModeStatus=text(advanced,"",10,0,-195,480)
-    position(u.testModeStatus,advanced,0,195,function(w) return w-175 end,22)
+    u.assignmentTest=u.addTestModeButton("Assignments Test","Practise assignments with fictional raiders when solo, or share test assignments with your group.",210,function()
+        A:OpenAssignmentTest()
+        A:RefreshTestControls()
+    end)
+    u.testModeStatus=text(advanced,"",10,0,-298,480)
+    position(u.testModeStatus,advanced,0,298,function(w) return w-175 end,22)
     u.endActiveTest=button(advanced,"End Test",0,0,160,function() A:EndActiveTest() end)
-    position(u.endActiveTest,advanced,function(w) return w-160 end,190,160,26)
+    position(u.endActiveTest,advanced,function(w) return w-160 end,293,160,26)
     A:StyleActionButton(u.endActiveTest,"danger")
-    section(advanced,"Session Sync",240)
-    description(advanced,"Request the latest loot and voting state from the session host.",276)
-    u.settingsResync=button(advanced,"Resynchronise",0,-317,180,function() A:RequestSync() end)
-    position(u.settingsResync,advanced,0,317,180,28)
-    section(advanced,"Addon Versions",382)
-    u.settingsVersions=button(advanced,"Version Check",0,-430,180,function() A:StartVersionCheck(true) end)
-    position(u.settingsVersions,advanced,0,430,180,28)
-    description(advanced,"View your installed versions, or compare party and raid members. Available to everyone.",474)
-    section(advanced,"Diagnostics",537)
-    u.settingsDiagnostics=button(advanced,"Open Diagnostics",0,-587,180,function() A:ShowDiagnostics() end)
-    position(u.settingsDiagnostics,advanced,0,587,180,28)
-    description(advanced,"View the local diagnostic report. Recording remains opt-in; nothing is uploaded automatically.",632);advanced:SetHeight(700)
+    section(advanced,"Help",370)
+    local help=button(advanced,"Guild Member Help",0,0,210,function() A:ShowRaidMemberHelp() end)
+    row(advanced,"Getting Started","Guide to loot responses, personal colours and windows.",410,help,210)
+    section(advanced,"Diagnostics",470)
+    u.settingsDiagnostics=button(advanced,"Open Diagnostics",0,0,210,function() A:ShowDiagnostics() end)
+    row(advanced,"Local Diagnostics","Copy technical information or start an opt-in performance recording. Nothing uploads automatically.",510,u.settingsDiagnostics,210)
+    advanced:SetHeight(580)
     -- Keep operational item utilities with Loot; the launcher owns window navigation.
     u.itemTools=window("NauseRaidToolsItemTools","Add Loot",620,170,true)
     move(u.itemInput,u.itemTools,20,90,430);move(u.add,u.itemTools,465,90,130);u.itemInput.hint:Hide()
@@ -697,7 +706,9 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     unsaved.closeButton:SetScript("OnClick",function() A:ResolveSettingsNavigation("keep") end)
     unsaved:HookScript("OnHide",function()
         local context=u.settingsNavigationContext;u.settingsNavigationContext=nil
-        if context and context.changes[1] and A.settingsPage==context.from and hub:IsShown() then context.changes[1].control:SetFocus() end
+        if context and context.changes[1] and A.settingsPage==context.from and hub:IsShown() then
+            local control=context.changes[1].control;if control.SetFocus then control:SetFocus() end
+        end
     end)
     hub:HookScript("OnHide",function() A:CloseSettingsDropdown();u.lootReason:Hide();A.lootReasonContext=nil;unsaved:Hide();u.layoutPreview:Hide() end)
     local function track(control,responseIndex)
@@ -923,7 +934,7 @@ function A:LayoutSettings()
         scroll:ClearAllPoints();scroll:SetPoint("TOPLEFT",0,-tabHeight)
         scroll:SetSize(body+10,math.max(40,viewport-tabHeight));page.content:SetWidth(body)
         if page.tabs then
-            local tabWidth=math.min(172,math.floor((body-(#page.tabs-1)*6)/#page.tabs))
+            local tabWidth=math.floor((body-(#page.tabs-1)*6)/#page.tabs)
             for i,tab in ipairs(page.tabs) do
                 move(tab,page,(i-1)*(tabWidth+6),0,tabWidth,30)
                 self:SetSelectedButton(tab,i==(u.settingsSelectedTabs[name] or 1))
@@ -1005,7 +1016,7 @@ function A:CanStartRaidSetup()
         return false,"The current raid leader can start the raid."
     end
     if self.Client:Combat() then return false,"Start the raid after combat." end
-    if not self.Client:ClockReady() then return false,"Client clocks unavailable. See Settings > Advanced > Diagnostics." end
+    if not self.Client:ClockReady() then return false,"Client clocks unavailable. See Settings > Advanced > Help & Diagnostics." end
     return true
 end
 
@@ -1164,6 +1175,7 @@ end
 function A:RenderLayoutPreview()
     local f=self.ui and self.ui.layoutPreview;if not f or not f.kind then return end
     local width,height=self:LayoutPreviewDimensions(f.kind,f.mode);if not width then return end
+    local sampleWidth,sampleHeight=width-40,height+48-174
     width=math.min(width,UIParent:GetWidth()-32);height=math.min(height+48,UIParent:GetHeight()-32)
     f:SetSize(width,height);self:RefreshWindowChrome(f)
     local names={voting="Voting",timer="Timer"}
@@ -1182,10 +1194,14 @@ function A:RenderLayoutPreview()
     local surface=f.surfaces[key]
     if not surface then surface=CreateFrame("Frame",nil,f.canvas);f.surfaces[key]=surface end
     for _,other in pairs(f.surfaces) do other:Hide() end
-    surface:Show();surface:SetAllPoints(f.canvas)
-    local w=f.canvas:GetWidth();local compact=f.mode=="Compact"
-    -- Old children stay hidden; sample rows are pooled by draw order.
-    f.pool=f.pool or {};local poolKey=key..":"..width
+    -- WoW frames cannot be destroyed. Draw once at the layout's nominal
+    -- dimensions, then fit the same sample canvas to smaller viewports.
+    surface:ClearAllPoints();surface:SetPoint("TOPLEFT",f.canvas,"TOPLEFT",0,0)
+    surface:SetSize(sampleWidth,sampleHeight)
+    surface:SetScale(math.max(.01,math.min(f.canvas:GetWidth()/sampleWidth,f.canvas:GetHeight()/sampleHeight)))
+    surface:Show()
+    local w=sampleWidth;local compact=f.mode=="Compact"
+    f.pool=f.pool or {};local poolKey=key
     if f.pool[poolKey] then
         for _,object in ipairs(f.pool[poolKey]) do object:Show() end
         return
@@ -1254,31 +1270,37 @@ function A:PendingSettingsChanges(page)
             local v=self:ResponseOptions()[i]
             if v then add(row.label,"response",row.label:GetText(),v.label,{index=i,id=row.label.nrtSettingsResponseID or v.id}) end
         end
-    elseif page=="Alerts" and u.warningEarly then
+    elseif page=="Tier Goals" and u.tierGoalSettings then
+        local editor=u.tierGoalSettings
+        if editor.id and editor.mask~=(editor.savedMask or 0) then
+            changes[#changes+1]={kind="tier",control=editor.save,value=editor.mask,previous=editor.savedMask,extra={id=editor.id}}
+        end
+    elseif (page=="Loot Configuration" or page=="Alerts") and u.warningEarly then
         local c=self:WarningSettings()
         add(u.warningEarly,"early",tonumber(u.warningEarly:GetText()) or u.warningEarly:GetText(),c.early/60)
         add(u.warningUrgent,"urgent",tonumber(u.warningUrgent:GetText()) or u.warningUrgent:GetText(),c.urgent/60)
     end
     return changes
 end
-function A:PromptSettingsNavigation(target,tab)
+function A:PromptSettingsNavigation(target,tab,tierTarget)
     local u=self.ui;if not u.settingsUnsaved then return false end
     if u.settingsNavigationContext then self:FocusWindow(u.settingsUnsaved);return true end
     local changes=self:PendingSettingsChanges(self.settingsPage)
     if #changes==0 then return false end
     self:CloseSettingsDropdown()
     local labels,seen={},{}
-    local titles={keyword="Whisper Keyword",timer="Response Timer",response="Response Names",early="Warning Timing",urgent="Warning Timing"}
+    local titles={keyword="Whisper Keyword",timer="Response Timer",response="Response Names",early="Warning Timing",urgent="Warning Timing",tier="Tier Goals"}
     local shared=false
     for _,change in ipairs(changes) do
         local label=titles[change.kind]
         if not seen[label] then labels[#labels+1]=label;seen[label]=true end
-        if change.kind~="keyword" then shared=true end
-        change.control:ClearFocus()
+        if change.kind~="keyword" and change.kind~="tier" then shared=true end
+        if change.control.ClearFocus then change.control:ClearFocus() end
     end
-    u.settingsNavigationContext={from=self.settingsPage,target=target,tab=tab,changes=changes,shared=shared,
+    u.settingsNavigationContext={from=self.settingsPage,target=target,tab=tab,tierTarget=tierTarget,changes=changes,shared=shared,
         sid=self.state and self.state.id or false,revision=self:RaidConfigurationRevision(),owner=self:Name("player") or self.me or "local"}
-    u.settingsUnsavedBody:SetText("Save your changes before opening "..(tab and settingsSubpages[target][tab][1] or pageLabels[target] or target).."?\n\n"..table.concat(labels,", ").."\n\nDiscard keeps your currently saved values. Keep Editing returns to your draft.")
+    local targetLabel=tierTarget and self.tierCatalog[tierTarget].label or (tab and settingsSubpages[target][tab][1] or pageLabels[target] or target)
+    u.settingsUnsavedBody:SetText("Save your changes before opening "..targetLabel.."?\n\n"..table.concat(labels,", ").."\n\nDiscard keeps your currently saved values. Keep Editing returns to your draft.")
     u.settingsUnsavedError:SetText("")
     u.settingsUnsaved:ClearAllPoints();u.settingsUnsaved:SetPoint("CENTER",u.settingsHub,"CENTER",0,0)
     u.settingsUnsaved:Show();self:FocusWindow(u.settingsUnsaved);return true
@@ -1287,6 +1309,16 @@ function A:SavePendingSettings(context)
     if context.owner~=(self:Name("player") or self.me or "local") then return false,"Your character changed. Keep editing and review these fields." end
     if context.shared and (context.sid~=(self.state and self.state.id or false) or context.revision~=self:RaidConfigurationRevision()) then return false,"Raid settings changed while this prompt was open. Keep editing and review your changes." end
     if context.shared and not self:CanConfigureRaid() then return false,"Only the Raid Leader can apply these raid settings." end
+    if #context.changes==1 and context.changes[1].kind=="tier" then
+        local change=context.changes[1];local editor=self.ui.tierGoalSettings
+        if not editor or editor.id~=change.extra.id or editor.mask~=change.value
+            or self:LocalTierGoal(editor.id)~=change.previous then
+            return false,"Saved tier goals changed. Discard changes to reload them."
+        end
+        if not self:SaveTierGoal(editor.id,change.value) then return false,"Tier goals could not be saved." end
+        editor.savedMask=change.value
+        return true
+    end
     local options=self.Copy(self:ResponseOptions());local warning=self:WarningSettings();local rename,timer,alerts,keyword
     for _,change in ipairs(context.changes) do
         local value=change.value
@@ -1323,47 +1355,65 @@ function A:ResolveSettingsNavigation(action)
         local ok,why=self:SavePendingSettings(context)
         if not ok then u.settingsUnsavedError:SetText(why);self:FocusWindow(u.settingsUnsaved);return false end
     end
-    for _,change in ipairs(context.changes) do change.control.nrtSettingsDirty=false;change.control.nrtSettingsResponseID=nil;change.control:ClearFocus() end
+    for _,change in ipairs(context.changes) do
+        if change.kind=="tier" then self:LoadTierGoalEditor(u.tierGoalSettings,change.extra.id)
+        else
+            change.control.nrtSettingsDirty=false;change.control.nrtSettingsResponseID=nil
+            if change.control.ClearFocus then change.control:ClearFocus() end
+        end
+    end
     u.settingsNavigationContext=nil;u.settingsUnsaved:Hide()
-    self.settingsNavigationBypass=true;self:RenderSettings();self:SelectSettingsPage(context.target,context.tab);self.settingsNavigationBypass=nil
+    self.settingsNavigationBypass=true
+    if context.tierTarget then self:LoadTierGoalEditor(u.tierGoalSettings,context.tierTarget) end
+    self:RenderSettings();self:SelectSettingsPage(context.target,context.tab);self.settingsNavigationBypass=nil
     return true
 end
 
-function A:SettingsFeedback(message,page)
+function A:SettingsFeedback(message,page,tab)
     if not self.ui or not self.ui.settingsStatus then return end
-    self.settingsFeedback={message=message,page=page or self.settingsPage,time=self.Client:Uptime()}
+    if page=="Profiles" or page=="Raid Profiles" then page,tab="Session",3
+    elseif page=="Alerts" then page,tab="Loot Configuration",4 end
+    page=page or self.settingsPage
+    self.settingsFeedback={message=message,page=page,tab=tab or self.ui.settingsSelectedTabs[page],time=self.Client:Uptime()}
     self:RefreshSettingsContext()
 end
 function A:SettingsSaveHint(page)
     local u=self.ui
     if not u.responseEditor or not u.autoInviteKeyword then return "Changes save automatically. Fields with Save or Apply buttons need that action to take effect." end
-    if page=="Responses" then
+    local tab=u.settingsSelectedTabs[page] or 1
+    if page=="Responses" and tab~=3 then
         if tonumber(u.responseSeconds:GetText())~=self:RaidSettings().responseDuration then return "Unsaved timer - choose Apply Timer." end
         for i,r in ipairs(u.responseEditor or {}) do
             local v=self:ResponseOptions()[i]
             if v and r.label:HasFocus()==true and r.label:GetText()~=v.label then return "Unsaved response name - choose Rename." end
         end
-    elseif page=="Alerts" then
+    elseif page=="Loot Configuration" and tab==4 then
         local c=self:WarningSettings()
         if tonumber(u.warningEarly:GetText())~=c.early/60 or tonumber(u.warningUrgent:GetText())~=c.urgent/60 then return "Unsaved warning timing - choose Apply Thresholds." end
-    elseif page=="Raid Tools" then
+    elseif page=="Raid Tools" and tab==2 then
         if u.autoInviteKeyword:GetText()~=self:AutoInviteSettings().keyword then
             return "Unsaved whisper keyword - choose Save. Saved keyword: "..self:AutoInviteSettings().keyword.."."
         end
     end
     local feedback=self.settingsFeedback
-    if feedback and feedback.page==page and self.Client:Uptime()-feedback.time<15 then
-        return feedback.message..(page=="Raid Tools" and (" Saved keyword: "..self:AutoInviteSettings().keyword..".") or "")
+    if feedback and feedback.page==page and (not feedback.tab or feedback.tab==tab) and self.Client:Uptime()-feedback.time<15 then
+        return feedback.message..(page=="Raid Tools" and tab==2 and (" Saved keyword: "..self:AutoInviteSettings().keyword..".") or "")
     end
-    if page=="Raid Tools" then return "Saved whisper keyword: "..self:AutoInviteSettings().keyword..". Toggles save automatically; choose Save to change the keyword." end
-    if page=="Profiles" then return "Save Profile keeps the current raid setup. Load Profile applies the selected setup." end
-    if page=="Advanced" then return self:TestBannerText()..". Use End Test to finish; closing windows keeps it running." end
+    if page=="Tier Goals" then
+        local editor=u.tierGoalSettings
+        if editor and editor.mask~=(editor.savedMask or 0) then return "Unsaved tier goals — choose Save or Discard Changes." end
+        return "Personal tier slots. Choose Save to commit your selection."
+    end
+    if page=="Raid Tools" and tab==2 then return "Saved whisper keyword: "..self:AutoInviteSettings().keyword..". Toggles save automatically; choose Save to change the keyword." end
+    if page=="Session" and tab==3 then return "Save Profile keeps the current raid setup. Load Profile applies the selected setup." end
+    if page=="Advanced" and tab==1 then return self:TestBannerText()..". Use End Test to finish; closing windows keeps it running." end
     if page=="Session" then return "" end
-    if page=="Responses" then return "Choices: raid settings. Colours: personal. Toggles save automatically; timer and names require Apply or Rename." end
+    if page=="Responses" and tab==3 then return "Personal response colours. Click a swatch to change it; right-click to reset." end
+    if page=="Responses" then return "Raid response settings. Toggles save automatically; timer and names require Apply or Rename." end
     return "Changes save automatically. Fields with Save or Apply buttons need that action to take effect."
 end
 
-local sharedSettingsPages={Session=true,["Loot Configuration"]=true,Responses=true,Council=true,Alerts=true,Profiles=true}
+local sharedSettingsPages={Session=true,["Loot Configuration"]=true,Responses=true,Council=true}
 function A:RefreshSettingsContext()
     local u,s=self.ui,self.state
     if not u or not u.settingsStatus or not u.settingsAccess then return end
@@ -1372,24 +1422,26 @@ function A:RefreshSettingsContext()
     local role=self:IsLeader() and (self:IsGameLeader() and "Raid Leader" or "Loot Session Host") or self:IsMaster() and "Master Looter" or self:IsCouncil() and "Council" or "Raider"
     local context=not s and "Editing Saved Raid Setup" or
         ((self.demo and (self.groupTest and "Group Test" or "Solo Test") or "Active Session").." · "..role)
-    local personal=page=="Display" or page=="Raid Tools" or page=="Tier Goals"
+    local tab=u.settingsSelectedTabs[page] or 1
+    local personal=page=="Display" or page=="Raid Tools" or page=="Tier Goals" or (page=="Responses" and tab==3)
+    local sessionUtility=page=="Session" and (tab==2 or tab==4)
     local label=personal and "Personal Settings" or page=="Advanced" and "Addon Tools" or (not s and "Saved Raid Setup" or context)
     local softRes=self.SoftRes and self.SoftRes.session
     if softRes and not personal and page~="Advanced" then
         if page=="Session" then label="Active SoftRes Session | Host: "..self:FullDisplayName(softRes.owner)
         else label="Saved Loot Council Setup | SoftRes Session Active" end
     end
-    if page=="Responses" then label=label.." | Response Colours Are Personal" end
+    if page=="Responses" and tab~=3 then label=label.." | Raid Response Settings" end
     if page=="Raid Tools" then label=label.." | Group Actions Follow Your Raid Role" end
     u.settingsStatus:SetText(label)
     local notice=""
-    if s and sharedSettingsPages[page] then
+    if s and sharedSettingsPages[page] and not personal and not sessionUtility then
         if not self:CanConfigureRaid() then
             notice=page=="Responses" and "View only — Raid Leader controls raid settings. Your response colours remain editable."
                 or "View only — Raid Leader controls these settings."
         elseif page=="Responses" and not self:ResponseConfigEditable() then
             notice="Response choices are locked during active rounds. Your response colours remain editable."
-        elseif (page=="Council" or page=="Profiles") and self:VotingLocked() then
+        elseif (page=="Council" or (page=="Session" and tab==3)) and self:VotingLocked() then
             notice=page=="Council" and (s.groupTest and "Voting rules are locked during active rounds."
                 or "Council membership and voting rules are locked during active rounds.")
                 or "Profile changes are locked during active rounds."
@@ -1469,15 +1521,20 @@ function A:RefreshTestControls()
         u.endActiveTest:SetShown(kind~=nil);u.endActiveTest:SetEnabled(kind~=nil and (not group or owner==self.me) and not self.Client:Combat())
         self:SetControlReason(u.endActiveTest,self.Client:Combat() and "End the test after combat." or "Only the hosting group leader can end this shared test.")
     end
-    local councilTest=self.demo and not srTest
-    local idle=not self.state and not self.demo and not self.recoveryPending and not (sr and sr.session)
+    local kind=self:ActiveTestContext()
+    local idle=not kind and not self.state and not self.demo and not self.recoveryPending and not (sr and sr.session)
+    local canStart=idle and not self.Client:Combat()
     if u.lootCouncilTest then
-        u.lootCouncilTest:SetText(councilTest and "End Loot Council Test" or "Start Loot Council Test")
-        u.lootCouncilTest:SetEnabled(councilTest or (idle and not self.Client:Combat()))
+        u.lootCouncilTest:SetText("Start Loot Council Test")
+        u.lootCouncilTest:SetEnabled(canStart)
     end
     if u.softResTest then
-        u.softResTest:SetText(srTest and "End SoftRes Test" or "Start SoftRes Test")
-        u.softResTest:SetEnabled(srTest or (idle and not self.Client:Combat()))
+        u.softResTest:SetText("Start SoftRes Test")
+        u.softResTest:SetEnabled(canStart)
+    end
+    if u.assignmentTest then
+        u.assignmentTest:SetText("Start Assignments Test")
+        u.assignmentTest:SetEnabled(canStart)
     end
 end
 function A:RenderSettingsPresentation()
@@ -1525,7 +1582,8 @@ function A:SelectSettingsPage(name,subpage)
     if not self.ui or not self.ui.settingsPages then return end
     local u=self.ui
     local layoutReady=u.settingsLayoutKey~=nil
-    if name=="Raid Profiles" then name="Profiles" end
+    if name=="Raid Profiles" or name=="Profiles" then name,subpage="Session",3
+    elseif name=="Alerts" then name,subpage="Loot Configuration",4 end
     if name=="Loot Rules" then name="Loot Configuration" end
     if name=="Master Loot" then name="Council" elseif name=="General" then name="Session" elseif name=="Tools" then name="Advanced" end
     if not self.ui.settingsPages[name] then name="Session" end
@@ -1545,7 +1603,7 @@ function A:SelectSettingsPage(name,subpage)
     self:RefreshTestControls()
     self:RefreshSettingsContext()
     if name=="Loot Configuration" then self:RenderLootConfigurationUI() end
-    if changed and name=="Tier Goals" and u.tierGoalSettings then self:LoadTierGoalEditor(u.tierGoalSettings,self:CurrentRaidTier() or u.tierGoalSettings.id) end
+    if changed and name=="Tier Goals" and u.tierGoalSettings then self:LoadTierGoalEditor(u.tierGoalSettings,u.tierGoalSettings.id or self:CurrentRaidTier()) end
     if layoutReady then self:LayoutSettings() end
 end
 function A:ShowSettings()
@@ -1555,13 +1613,13 @@ end
 
 function A:ShowRaidCheckRequirements()
     self:ShowSettings()
-    if self:SelectSettingsPage("Raid Tools",4)~=false then self:FocusWindow(self.ui.settingsHub) end
+    if self:SelectSettingsPage("Raid Tools",1)~=false then self:FocusWindow(self.ui.settingsHub) end
 end
 function A:RenderSettings()
     if not self.ui or not self.ui.settingsHub then return end
     if not self.ui.settingsHub:IsShown() then return end
     local u,cfg=self.ui,self:WarningSettings()
-    self:PendingSettingsChanges("Raid Tools");self:PendingSettingsChanges("Responses");self:PendingSettingsChanges("Alerts")
+    self:PendingSettingsChanges("Raid Tools");self:PendingSettingsChanges("Responses");self:PendingSettingsChanges("Loot Configuration")
     if u.responseSeconds.nrtSettingsDirty~=true and u.responseSeconds:HasFocus()~=true then u.responseSeconds:SetText(tostring(self:RaidSettings().responseDuration)) end
     local invites=self:AutoInviteSettings()
     for key,control in pairs(u.autoInviteToggles or {}) do switchValue(control,invites[key]) end
@@ -1665,6 +1723,7 @@ end
 
 function A:RenderTradeAlerts(show)
     if self.nrtBuildingUI then return end
+    if not next(self.tradeNotices or {}) and (not self.ui or not self.ui.tradeAlerts or not self.ui.tradeAlerts:IsShown()) then return end
     if not self.ui and self:BuildUI()==false then return end
     if not self.ui or not self.ui.tradeAlerts then return end
     local lines={}

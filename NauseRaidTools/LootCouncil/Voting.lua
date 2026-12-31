@@ -334,6 +334,7 @@ end
 
 function A:OnVotingRosterChanged()
     if not self:IsLeader() or not self.state then return end
+    if self.FlushResponseBatch then self:FlushResponseBatch(true) end
     local key = self:RosterKey()
     if key == self.publishedRoster then return end
     self:TrackResponseMembers()

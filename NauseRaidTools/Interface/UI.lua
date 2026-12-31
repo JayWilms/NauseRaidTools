@@ -1137,7 +1137,7 @@ function A:Render()
     if self.endSessionContext and (not s or s.id~=self.endSessionContext or not self:IsLeader()) then self:CloseEndSession() end
     if self.councilLootPromptContext and (not s or s.id~=self.councilLootPromptContext.sid or not self:IsMaster() or s.masterBlocked) then self:CloseCouncilLootPrompt() end
     self.noteDrafts=self.noteDrafts or {}
-    self:PruneActiveCaches()
+    if self.activeCacheSID~=(s and s.id) or self.activeCacheRevision~=self.rev then self:PruneActiveCaches() end
     local previousSession = self.renderSession
     if previousSession ~= (s and s.id) then
         self.selectedItem, self.itemPage, self.candidatePage = 1, 0, 0
@@ -1157,8 +1157,8 @@ function A:Render()
     u.status:SetText((self.demo and (self:TestLabel().." | ") or "") .. (s and ("Leader: " .. self:FullDisplayName(s.leader) .. "  |  Master looter: " .. self:FullDisplayName(s.master) .. (s.masterBlocked and " (waiting for game role)" or (s.masterSource == "game" and " (game)" or " (addon)"))) or "No active session. The raid leader starts and configures it."))
     if self.recoveryPending then u.status:SetText("Recovering the loot session. Loot actions are paused.") end
     u.settings:SetEnabled(self:CanConfigureRaid())
-    u.readiness:SetEnabled(self:IsLootController() and not self.demo)
-    u.readiness:SetShown(self:IsLootController())
+    u.readiness:SetEnabled(true)
+    u.readiness:SetShown(true)
     if not self:IsLootController() then u.checkWindow:Hide() end
     u.add:SetEnabled(self:IsMaster())
     u.itemInput:SetEnabled(self:IsMaster())
@@ -1594,10 +1594,13 @@ SlashCmdList["NAUSERAIDTOOLS"] = function(input)
         if sr then local ok,why=sr:Show();if why then sr:Print(why) end;return ok end
     elseif command == "history" then A:ShowHistory()
     elseif command == "version" then A:StartVersionCheck(true)
+    elseif command == "diag" or command == "diagnostics" then A:ShowDiagnostics()
+    elseif command == "profile start" then A:StartDiagnostics()
+    elseif command == "profile stop" then A:StopDiagnostics()
     elseif command == "help" then
         A:Print("/nrt — main menu; /nrt settings; /nrt assignments — My Assignments; /nrt raidcheck; /nrt responses.")
         A:Print("/nrt loot; /nrt timer; /nrt softres; /nrt history; /nrt version; /nrt tiergoals; /nrt help.")
-        A:Print("Use the windows for session actions. Tests, recovery and diagnostics are in Settings > Advanced.")
+        A:Print("/nrt diag; /nrt profile start; /nrt profile stop. Tests in Settings > Advanced; recovery in Settings > Session.")
     else A:Print("Unknown command. Use /nrt help for the available shortcuts.")
     end
 end

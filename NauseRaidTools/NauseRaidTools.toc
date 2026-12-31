@@ -6,7 +6,7 @@
 ## AddonCompartmentFunc: NauseRaidTools_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: NauseRaidTools_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: NauseRaidTools_OnAddonCompartmentLeave
-## Version: 1.0.10
+## Version: 1.1.0
 ## SavedVariables: NauseRaidToolsDB, NauseSoftReserveDB
 ## OptionalDeps: ItemDB, AtlasLootClassic, AtlasLootClassic_DungeonsAndRaids
 Core/Core.lua
@@ -61,6 +61,7 @@ Interface/TierGoalsUI.lua
 Interface/SettingsUI.lua
 LootCouncil/CouncilUI.lua
 Interface/WindowLayouts.lua
+Core/Performance.lua
 Core/Diagnostics.lua
 Interface/UI.lua
 SoftRes/Bootstrap.lua

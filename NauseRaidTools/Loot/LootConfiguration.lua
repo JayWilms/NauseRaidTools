@@ -128,6 +128,23 @@ function A:RecipeIdentity(link,classID,subclassID)
     end
     return false
 end
+-- Successful immutable item classifications are cheap to re-read after
+-- FIFO eviction. Keep lookups bounded across an entire login, without
+-- touching native quest protection or configured exceptions.
+local classCacheLimit=512
+local function cacheClassification(self,id,value)
+    local cache=self.lootClassCache
+    if not cache[id] then
+        local order=self.lootClassCacheOrder or {};self.lootClassCacheOrder=order
+        local slot=(self.lootClassCacheSlot or 0)%classCacheLimit+1
+        self.lootClassCacheSlot=slot
+        if order[slot] then cache[order[slot]]=nil end
+        order[slot]=id
+    end
+    cache[id]=value
+    if self.lootClassRequests then self.lootClassRequests[id]=nil end
+    return value
+end
 function A:LootItemClassification(link)
     if self.TierAwardItem and self:TierAwardItem(link) then return "council" end
     local id=self:LootExceptionItemID(link)
@@ -154,13 +171,19 @@ function A:LootItemClassification(link)
         end
     end
     if self:RecipeIdentity(link,classID,subclassID) then
-        self.lootClassCache[id]="council";return "council"
+        return cacheClassification(self,id,"council")
     end
     if not ok or not int(classID,0,30) then
         self.lootClassRequests=self.lootClassRequests or {}
         local now=self.Client:Uptime()
         if self.Client.RequestItemDataIfMissing and (not self.lootClassRequests[id] or now-self.lootClassRequests[id]>=5) then
-            self.lootClassRequests[id]=now;self.Client:RequestItemDataIfMissing(id)
+            -- One ring bounds unresolved requests even during a flood of
+            -- uncached IDs. Replacing an expired entry is safe to retry.
+            local slots=self.lootClassRequestOrder or {};self.lootClassRequestOrder=slots
+            local slot=(self.lootClassRequestSlot or 0)%classCacheLimit+1;self.lootClassRequestSlot=slot
+            local old=slots[slot]
+            if old and self.lootClassRequests[old.id]==old.at then self.lootClassRequests[old.id]=nil end
+            slots[slot]={id=id,at=now};self.lootClassRequests[id]=now;self.Client:RequestItemDataIfMissing(id)
         end
         return "unknown"
     end
@@ -173,8 +196,7 @@ function A:LootItemClassification(link)
     elseif classID==5 or classID==7 or id==7076 or id==7080 then category="material"
     elseif classID==9 then category="council"
     else category="other" end
-    self.lootClassCache[id]=category
-    return category
+    return cacheClassification(self,id,category)
 end
 function A:LootRoute(r,reason)
     if not r then return end

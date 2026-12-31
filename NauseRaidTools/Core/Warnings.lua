@@ -462,9 +462,9 @@ function A:CanReceiveTradeWarning(entry)
         and type(entry.holder)=="string" and entry.holder~="" and entry.delivery~="delivered"
         and self.roster[self.me] and (self:IsLootController() or entry.holder==self.me)
 end
-function A:TradeWarningLevel(entry)
+function A:TradeWarningLevel(entry,cfg)
     if not self:CanReceiveTradeWarning(entry) then return end
-    local cfg=self:WarningSettings()
+    cfg=cfg or self:WarningSettings()
     local remaining=self:TradeRemaining(entry)
     if not cfg.trade or type(remaining)~="number" or remaining<=0 then return end
     if remaining<=cfg.urgent then return "urgent",remaining,cfg.urgent end
@@ -495,7 +495,7 @@ function A:TickTradeWarnings()
     for _,entry in ipairs(self.state.trackedLoot or {}) do
         local key=self:TradeWarningKey(entry)
         if key then
-            local level,remaining,threshold=self:TradeWarningLevel(entry)
+            local level,remaining,threshold=self:TradeWarningLevel(entry,cfg)
             activeKeys[key]=true
             local record=seen[key]
             if remaining and type(record)=="table" and type(record.thresholds)=="table" then
@@ -515,13 +515,23 @@ function A:TickTradeWarnings()
             end
         end
     end
-    local retained={}
-    for key,record in pairs(seen) do
-        if type(record)~="table" or type(record.at)~="number" or type(record.thresholds)~="table" or A.Client:ServerTime()-record.at>43200 or record.at>A.Client:ServerTime()+5 then seen[key]=nil
-        else retained[#retained+1]={key=key,at=record.at} end
+    -- Thresholds and re-arming remain live every tick. The persisted
+    -- twelve-hour deduplication ledger needs housekeeping only on a new
+    -- record, session change, or once a minute, not every second.
+    local uptime=A.Client:Uptime()
+    if fresh or self.tradeWarningPruneSID~=self.state.id or self.tradeWarningPruneTable~=seen
+        or uptime>=(self.nextTradeWarningPrune or 0) then
+        self.tradeWarningPruneSID,self.tradeWarningPruneTable,self.nextTradeWarningPrune=self.state.id,seen,uptime+60
+        local retained,now={},A.Client:ServerTime()
+        for key,record in pairs(seen) do
+            if type(record)~="table" or type(record.at)~="number" or type(record.thresholds)~="table" or now-record.at>43200 or record.at>now+5 then seen[key]=nil
+            else retained[#retained+1]={key=key,at=record.at} end
+        end
+        if #retained>512 then
+            table.sort(retained,function(a,b) if activeKeys[a.key]~=activeKeys[b.key] then return not activeKeys[a.key] end;return a.at<b.at end)
+            for i=1,#retained-512 do seen[retained[i].key]=nil end
+        end
     end
-    table.sort(retained,function(a,b) if activeKeys[a.key]~=activeKeys[b.key] then return not activeKeys[a.key] end;return a.at<b.at end)
-    for i=1,math.max(0,#retained-512) do seen[retained[i].key]=nil end
     self:RenderTradeAlerts(fresh)
     if fresh and cfg.sound and type(PlaySound)=="function" then pcall(PlaySound,SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_2 or 12867,"Master") end
 end

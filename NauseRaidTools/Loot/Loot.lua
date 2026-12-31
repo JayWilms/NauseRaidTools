@@ -426,6 +426,13 @@ function A:ReduceLoot(sender, p, popupRound)
         end
         if #s.trackedLoot + additions > 80 then return false, "Active collection is full (80 copies). Archive confirmed deliveries in Loot History." end
         local changed=false
+        -- Internal dirty rows are returned by the reducer, never accepted
+        -- from the reporter. A handover can also change a linked award.
+        local changes={copies={},items={}}
+        local function mark(entry,handover)
+            changes.copies[entry.id]=true
+            if handover and entry.item then changes.items[entry.item]=true end
+        end
         p.urgentLootChange=false
         for _, value in ipairs(cleaned) do
             local entry = value.old
@@ -442,11 +449,11 @@ function A:ReduceLoot(sender, p, popupRound)
                 if value.kind~="missing" and now-p.sampledAt<=90 then
                     local claim={sender=sender,kind=value.kind,seconds=value.seconds,quality=value.quality,sampledAt=math.min(now,p.sampledAt)}
                     self.lootHolderClaims[value.guid]=claim
-                    if self:ConfirmBagHandover(entry,claim) then self.lootHolderClaims[value.guid]=nil;changed=true;p.urgentLootChange=true end
+                    if self:ConfirmBagHandover(entry,claim) then self.lootHolderClaims[value.guid]=nil;changed=true;p.urgentLootChange=true;mark(entry,true) end
                 end
             elseif entry and (not value.old or p.sampledAt>=(entry.observedAt or 0)) and
                 (not value.old or self:LootSampleChanged(entry,value,p.sampledAt) or p.sampledAt-(entry.observedAt or 0)>=20) then
-                changed=true
+                changed=true;mark(entry,false)
                 if not value.old or self:LootSampleChanged(entry,value,p.sampledAt) then p.urgentLootChange=true end
                 entry.link = value.link
                 entry.quality=value.quality or entry.quality
@@ -454,15 +461,15 @@ function A:ReduceLoot(sender, p, popupRound)
                 entry.verifiedHolder = true
                 entry.maxSeconds = math.max(entry.maxSeconds or 1, value.seconds or 1)
                 local claim=self.lootHolderClaims[value.guid]
-                if claim and self:ConfirmBagHandover(entry,claim) then self.lootHolderClaims[value.guid]=nil;p.urgentLootChange=true end
+                if claim and self:ConfirmBagHandover(entry,claim) then self.lootHolderClaims[value.guid]=nil;p.urgentLootChange=true;mark(entry,true) end
             elseif entry and value.kind=="missing" then
                 local claim=self.lootHolderClaims[value.guid]
-                if claim and self:ConfirmBagHandover(entry,claim) then self.lootHolderClaims[value.guid]=nil;changed=true;p.urgentLootChange=true end
+                if claim and self:ConfirmBagHandover(entry,claim) then self.lootHolderClaims[value.guid]=nil;changed=true;p.urgentLootChange=true;mark(entry,true) end
             end
         end
         if not changed then return true,nil,true end
         s.lootSequences[sender] = p.seq
-        return true
+        return true,nil,nil,changes
     end
     if sender ~= s.master or s.masterBlocked then return false, "Only the current master looter controls loot and delivery records." end
     if p.op=="manualLoot" then return false,"Add Loot now requires a verified bag item. Use the latest addon and Shift-click the item from your bags." end
@@ -626,6 +633,7 @@ function A:PrimeLootBagSnapshot()
     self.lootHolderClaimSent={}
     self.lootNewEvidence={}
     self.bagTimerCache={}
+    self.lootBagIndex,self.lootBagIndexAt,self.lootBagIndexSID=nil,nil,nil
     if not C_Container or not C_Item or not ItemLocation then return end
     for bag=0,math.min(NUM_BAG_SLOTS or 4,5) do
         local slots=invoke(C_Container,"GetContainerNumSlots",bag)
@@ -677,14 +685,23 @@ function A:ScanLoot()
     local scanTime=A.Client:Uptime()
     for id,pending in pairs(self.pendingLootItems) do if pending.expires<scanTime then self.pendingLootItems[id]=nil end end
     self.lootNewEvidence=self.lootNewEvidence or {}
+    local knownByGUID={}
+    for _,entry in ipairs(self.state.trackedLoot or {}) do
+        if type(entry.guid)=="string" and not knownByGUID[entry.guid] then knownByGUID[entry.guid]=entry end
+    end
     for guid,proof in pairs(self.lootNewEvidence) do
-        if proof.expires<scanTime or self:TrackedByGUID(guid) or (self.state.retiredGUIDs and self.state.retiredGUIDs[guid]) then self.lootNewEvidence[guid]=nil end
+        if proof.expires<scanTime or knownByGUID[guid] or (self.state.retiredGUIDs and self.state.retiredGUIDs[guid]) then self.lootNewEvidence[guid]=nil end
     end
     local seen, report, complete = {}, {}, true
+    local index={}
+    local metrics=self.networkMetrics or {};self.networkMetrics=metrics
+    metrics.bagFullScans=(metrics.bagFullScans or 0)+1
     for bag = 0, math.min(NUM_BAG_SLOTS or 4, 5) do
         local slots = invoke(C_Container, "GetContainerNumSlots", bag)
         if not integer(slots, 0, 100) then complete = false
-        else for slot = 1, slots do
+        else
+        metrics.bagSlotsRead=(metrics.bagSlotsRead or 0)+slots
+        for slot = 1, slots do
             local infoOK, info = pcall(function() return C_Container.GetContainerItemInfo(bag, slot) end)
             if not infoOK or not plain(info) then complete = false
             elseif type(info) == "table" then
@@ -693,7 +710,8 @@ function A:ScanLoot()
                 local link = plain(info.hyperlink) and self:EquipmentLink(info.hyperlink)
                 if type(guid) == "string" and link then
                     seen[guid] = true
-                    local known = self:TrackedByGUID(guid)
+                    index[guid]={bag=bag,slot=slot,link=link}
+                    local known = knownByGUID[guid]
                     -- Report a physically present known copy even when its
                     -- recorded holder has not synchronized the handover yet.
                     do
@@ -727,11 +745,69 @@ function A:ScanLoot()
         end
     end
     for guid in pairs(self.bagTimerCache or {}) do if not seen[guid] then self.bagTimerCache[guid]=nil end end
+    -- Only a complete inventory read may establish a reusable location index.
+    if complete then
+        self.lootBagIndex,self.lootBagIndexAt,self.lootBagIndexSID=index,scanTime,self.state.id
+    else
+        self.lootBagIndex,self.lootBagIndexAt,self.lootBagIndexSID=nil,nil,nil
+    end
     self.lootScanStatus = complete and "Holder bag scan active" or "Some bag data unavailable"
+    self:FinishLootScan(report,scanTime)
+end
+
+function A:FinishLootScan(report,scanTime)
     report=self:FilterLootSamples(report,scanTime)
     self.lootLastReportCount=#report
     if #report==0 then return end
     self:SendLootScanReport(report)
+end
+
+-- Periodic timer refreshes need not inspect every unrelated inventory slot.
+-- Never use this index as proof of absence or evidence of a new pickup. Actual
+-- bag/loot events, pending pickup evidence, mismatches and incomplete reads
+-- always use the full scanner; a complete sweep every 40s with active
+-- copies, or 60s when idle, covers missed events.
+function A:RefreshKnownLoot(scanTime)
+    if self.demo or self.recoveryPending or self.responseWorldLoading or not self.state
+        or not self.Client:InRaid() or not self.roster[self.me] then return false end
+    local index=self.lootBagIndex
+    if not index or self.lootBagIndexSID~=self.state.id or scanTime-(self.lootBagIndexAt or -60)>=60
+        or not C_Container or not C_Item or not ItemLocation
+        or next(self.pendingLootItems or {}) or next(self.lootNewEvidence or {}) then return false end
+    local report={}
+    local metrics=self.networkMetrics or {};self.networkMetrics=metrics
+    local inspected=0
+    for _,entry in ipairs(self.state.trackedLoot or {}) do
+        local guid=entry.guid
+        if type(guid)=="string" and entry.delivery~="delivered" and not (self.state.retiredGUIDs and self.state.retiredGUIDs[guid]) then
+            if scanTime-self.lootBagIndexAt>=40 then return false end
+            local pos=index[guid]
+            if pos then
+                inspected=inspected+1
+                metrics.bagSlotsRead=(metrics.bagSlotsRead or 0)+1
+                local infoOK,info=pcall(function() return C_Container.GetContainerItemInfo(pos.bag,pos.slot) end)
+                if not infoOK or not plain(info) or type(info)~="table" then return false end
+                local ok,location=pcall(function() return ItemLocation:CreateFromBagAndSlot(pos.bag,pos.slot) end)
+                local current=ok and invoke(C_Item,"GetItemGUID",location)
+                local link=plain(info.hyperlink) and self:EquipmentLink(info.hyperlink)
+                if current~=guid or not link or pos.link~=link then return false end
+                if not self:CorpseReservation(guid,link) then
+                    local quality=self:LootQuality(info.hyperlink,plain(info.quality) and info.quality or nil)
+                    local single=plain(info.stackCount) and (info.stackCount==nil or info.stackCount==1)
+                    local kind,seconds="unknown",nil
+                    if single then kind,seconds=self:ScanTradeTimer(guid,link,pos.bag,pos.slot,location,entry,scanTime) end
+                    report[#report+1]={guid=guid,link=link,quality=quality,kind=kind,seconds=seconds}
+                end
+            elseif entry.holder==self.me and not entry.manual then
+                -- The full scan alone can confirm and report a missing copy.
+                return false
+            end
+        end
+    end
+    metrics.bagTargetedScans=(metrics.bagTargetedScans or 0)+1
+    if inspected==0 then metrics.bagIdleSkips=(metrics.bagIdleSkips or 0)+1 end
+    self:FinishLootScan(report,scanTime)
+    return true
 end
 
 -- Keep holder readings flowing even at the active-copy limit. New copies
@@ -852,11 +928,12 @@ function A:TickLoot()
     if self.TickTradeCompletions then self:TickTradeCompletions() end
     if self.TickAutoArchive then self:TickAutoArchive() end
     if self.ReportTradeActivity then self:ReportTradeActivity() end
-    if self.lootScanSID ~= self.state.id then self.lootScanSID, self.nextLootScan, self.localLootSeq = self.state.id, 0, 0 end
+    if self.lootScanSID ~= self.state.id then self.lootScanSID, self.nextLootScan, self.localLootSeq = self.state.id, 0, 0;self.scanLootSoon=true end
     local now = A.Client:Uptime()
     if (self.scanLootSoon or now >= (self.nextLootScan or 0)) and now >= (self.lastLootScan or -10) + 2 then
+        local forced=self.scanLootSoon
         self.scanLootSoon, self.lastLootScan, self.nextLootScan = false, now, now + 20
-        self:ScanLoot()
+        if forced or not self:RefreshKnownLoot(now) then self:ScanLoot() end
     end
     if self.RenderLootWindows then self:RenderLootWindows() end
     if self.TickCouncilLootPrompt then self:TickCouncilLootPrompt() end

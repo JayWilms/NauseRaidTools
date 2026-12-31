@@ -1,8 +1,8 @@
 local _, A = ...
 NauseRaidTools = A
 A.displayName = "Nause Raid Tools"
-A.version = "1.0.10"
-A.protocol = 24
+A.version = "1.1.0"
+A.protocol = 25
 A.defaultResponseDuration = 180
 A.confirmationDialogs = {}
 A.responses = {"BIS", "Upgrade", "Minor Upgrade", "Off-Spec", "PvP", "Pass"}
@@ -32,32 +32,46 @@ function A:Name(unit)
     if type(suffix) == "string" and suffix ~= "" then return name .. "-" .. suffix end
 end
 
-function A:RefreshRoster()
+function A:RefreshRoster(quietIfUnchanged)
     if self:IsSoloTest() then return end
-    self.me = self:Name("player")
-    self.roster, self.leader = {}, nil
-    if A.Client:InRaid() then
+    if not quietIfUnchanged and self.FlushResponseBatch then self:FlushResponseBatch(true) end
+    local me=self:Name("player")
+    local roster,leader={},nil
+    local mode=A.Client:InRaid() and "raid" or self.Client:InGroup() and "party" or "solo"
+    if mode=="raid" then
         local ok,count=self.Client:Call("GetNumGroupMembers")
         if not ok or type(count)~="number" or count%1~=0 or count<0 or count>40 then count=0 end
         for i = 1, count do
             local unit = "raid" .. i
             local name = self:Name(unit)
             if name then
-                self.roster[name] = unit
+                roster[name] = unit
                 local ok,isLeader=self.Client:Call("UnitIsGroupLeader",unit)
-                if ok and (isLeader==true or isLeader==1) then self.leader = name end
+                if ok and (isLeader==true or isLeader==1) then leader = name end
             end
         end
-    elseif self.Client:InGroup() then
+    elseif mode=="party" then
         for _,unit in ipairs({"player","party1","party2","party3","party4"}) do
             local name=self:Name(unit)
             if name then
-                self.roster[name]=unit
+                roster[name]=unit
                 local ok,isLeader=self.Client:Call("UnitIsGroupLeader",unit)
-                if ok and (isLeader==true or isLeader==1) then self.leader=name end
+                if ok and (isLeader==true or isLeader==1) then leader=name end
             end
         end
     end
+    -- A visible ready check polls the roster frequently. Do not flush votes,
+    -- recompute authority/candidates or redraw the entire addon when that
+    -- poll sees the exact same membership, unit tokens and native leader.
+    if quietIfUnchanged and self.rosterMode==mode and self.me==me and self.gameLeader==(leader or false)
+        and not self.recoveryPending and not self.locatedRecovery and (mode~="raid" or self.state) then
+        local same=true
+        for name,unit in pairs(roster) do if self.roster[name]~=unit then same=false;break end end
+        if same then for name in pairs(self.roster) do if not roster[name] then same=false;break end end end
+        if same then return end
+    end
+    if quietIfUnchanged and self.FlushResponseBatch then self:FlushResponseBatch(true) end
+    self.me,self.roster,self.leader,self.rosterMode=me,roster,leader,mode
     self.gameLeader = self.leader or false
     local state=self.state
     local liveRaid=state and not self.demo and not state.groupTest and self.Client:InRaid()
@@ -136,15 +150,23 @@ function A:DisplayName(name)
     return short
 end
 
-function A:Changed(deferRender)
+function A:Changed(deferRender,scope)
+    local skipSuggestions,skipPreload,skipPrune
+    if scope and self.ScopedMaintenance then skipSuggestions,skipPreload,skipPrune=self:ScopedMaintenance(scope) end
+    -- Startup/recovery still runs one complete maintenance pass. Never skip
+    -- archive imports or the early inventory baseline, even for small edits.
     if self.ImportArchivedAwards then self:ImportArchivedAwards() end
-    if self.NotifyLootSuggestions then self:NotifyLootSuggestions() end
-    if self.PreloadSessionItems then self:PreloadSessionItems() end
+    local s=self.state
+    if self.NotifyLootSuggestions and not (skipSuggestions and s and self.lootSuggestionNoticeScope==(s.historyID or s.id)) then self:NotifyLootSuggestions() end
+    if self.PreloadSessionItems and not (skipPreload and s and self.itemPreloadSession==s.id) then self:PreloadSessionItems() end
     if self.corpseOpen or (self.state and next(self.state.corpseRoutes or {})) then self.corpseScanSoon=true end
     if self.PrimeLootBagSnapshot then self:PrimeLootBagSnapshot() end
-    if self.PruneActiveCaches then self:PruneActiveCaches() end
-    if self.PersistSession then self:PersistSession() end
-    if self.PersistPeerSession then self:PersistPeerSession() end
+    if self.PruneActiveCaches then
+        if not skipPrune or self.activeCacheSID~=(s and s.id) then self:PruneActiveCaches()
+        else self.activeCacheRevision=self.rev end
+    end
+    if self.PersistSession then self:PersistSession(scope) end
+    if self.PersistPeerSession then self:PersistPeerSession(scope) end
     if deferRender then self.backgroundRenderPending=true
     elseif self.Render then self.backgroundRenderPending=nil;self:Render() end
 end
@@ -156,12 +178,12 @@ end
 -- All requests are reduced here on the current raid leader's client.
 -- The transport supplies sender; never trust an identity in the payload.
 function A:Reduce(sender, p)
-    if not self.Client:ClockReady() then return false,"Client clocks unavailable. Session changes are disabled; use Settings > Advanced > Diagnostics." end
+    if not self.Client:ClockReady() then return false,"Client clocks unavailable. Session changes are disabled; use Settings > Advanced > Help & Diagnostics." end
     if not self.roster[sender] or type(p) ~= "table" then return false, "Not a raid member." end
     if p.op == "start" then
         if sender ~= self.leader or (not self:IsSoloTest() and not self:IsGameLeader()) or self.state then return false, "Only the raid leader can start an idle session." end
         if p.groupTest~=nil and p.groupTest~=true then return false,"Invalid test mode." end
-        if self.Client:InGroup() and not self.Client:InRaid() and p.groupTest~=true then return false,"Party sessions are available through Settings > Advanced > Loot Council Test only." end
+        if self.Client:InGroup() and not self.Client:InRaid() and p.groupTest~=true then return false,"Party sessions are available through Settings > Advanced > Test Modes > Loot Council Test only." end
         if p.groupTest and not self.Client:InGroup() then return false,"Shared tests require a party or raid." end
         self:InitStorage()
         local profileName,profileModified=self:RaidProfileInfo()
@@ -401,7 +423,7 @@ function A:Act(op, data)
         self:Print("Loot actions are paused during session recovery.");return false
     end
     if not self.state and self.raidSetupOperations[op] then return self:ApplyIdleRaidSetting(op,data or {}) end
-    if not self.Client:ClockReady() then self:Print("Client clocks unavailable. Session actions are disabled; use Settings > Advanced > Diagnostics.");return false end
+    if not self.Client:ClockReady() then self:Print("Client clocks unavailable. Session actions are disabled; use Settings > Advanced > Help & Diagnostics.");return false end
     data = data or {}
     if (op=="respond" or op=="open" or op=="queueLoot" or op=="reopenPending") and A.Client:Combat() then
         self:Print("Loot responses and releases are unavailable in combat. Reopen responses after combat if needed.");return false
@@ -438,7 +460,7 @@ function A:Act(op, data)
             self:Render()
         end
         return queued
-    else self:Print("Join a raid. Its leader controls the session. Start a Loot Council Test in Settings > Advanced to try it solo.");return false end
+    else self:Print("Join a raid. Its leader controls the session. Start a Loot Council Test in Settings > Advanced > Test Modes to try it solo.");return false end
 end
 
 function A:StartDemo()
@@ -446,17 +468,17 @@ function A:StartDemo()
     if self.Client:InGroup() then return self:StartGroupTest() end
     if self.state and not self.demo then self:Print("End the current session before using test mode."); return end
     local player=self:Name("player")
-    if not player then self:Print("Player identity unavailable; test mode cannot start. Use Settings > Advanced > Diagnostics.");return end
+    if not player then self:Print("Player identity unavailable; test mode cannot start. Use Settings > Advanced > Help & Diagnostics.");return end
     self.state,self.rev,self.renderSession,self.selectedTracked=nil,0,nil,nil
     self.demo, self.me = true, player
     self.leader = self.me
     self.roster = {[self.me] = "player", ["Warrior-Test"] = true, ["Priest-Test"] = true}
     self:Act("start")
-    if not self.state then self.demo=nil;self:Print("Test session could not start. Use Settings > Advanced > Diagnostics for details.");return end
+    if not self.state then self.demo=nil;self:Print("Test session could not start. Use Settings > Advanced > Help & Diagnostics for details.");return end
     self.state.responseDuration=self.defaultResponseDuration
     self:SeedTestLoot()
     self:Render()
-    self:Print("Solo test: "..#self.state.trackedLoot.." Forever items await release in Loot. Use Queue on a row, Manage > Queue item, or Queue all to start "..self.state.responseDuration.."-second responses. Real trading and history saving are disabled. Settings > Advanced > Loot Council Test refreshes; Stop Test in Settings > Advanced exits.")
+    self:Print("Solo test: "..#self.state.trackedLoot.." Forever items await release in Loot. Use Queue on a row, Manage > Queue item, or Queue all to start "..self.state.responseDuration.."-second responses. Real trading and history saving are disabled. Use End Test in Settings > Advanced > Test Modes to exit.")
 end
 
 
@@ -467,7 +489,7 @@ function A:StartGroupTest()
     if self.state and not self.groupTest then self:Print("End the real loot session before starting a shared test.");return false end
     if not self:IsLeader() then
         self.ignoredTestSID=nil;self.lastSync=nil;self:RequestSync()
-        self:Print("Shared test: ask the group leader to run Settings > Advanced > Loot Council Test. Your addon will receive the test items automatically.")
+        self:Print("Shared test: ask the group leader to run Settings > Advanced > Test Modes > Loot Council Test. Your addon will receive the test items automatically.")
         return false
     end
     self.state,self.rev,self.renderSession,self.selectedTracked,self.publicBaseline=nil,0,nil,nil,nil
@@ -479,7 +501,7 @@ function A:StartGroupTest()
     self.preparingGroupTest=nil
     self:Publish() -- One complete set of unreleased simulated copies.
     self:Render()
-    self:Print("GROUP TEST: "..#self.state.trackedLoot.." Forever items await release in the Master Looter’s Loot window. Queue individual items or Queue all to start "..self.state.responseDuration.."-second responses for the group. Assign council/master in Settings. Real bag collection, trading and history saving are disabled. Settings > Advanced > Loot Council Test refreshes; Stop Test in Settings > Advanced ends the shared test.")
+    self:Print("GROUP TEST: "..#self.state.trackedLoot.." Forever items await release in the Master Looter’s Loot window. Queue individual items or Queue all to start "..self.state.responseDuration.."-second responses for the group. Assign council/master in Settings. Real bag collection, trading and history saving are disabled. Use End Test in Settings > Advanced > Test Modes to end the shared test.")
     return true
 end
 

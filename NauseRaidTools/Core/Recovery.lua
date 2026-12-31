@@ -28,6 +28,7 @@ end
 -- The crown is still the starting authority. Once delegated, an online
 -- session host keeps control even if the original raid leader reconnects.
 function A:RefreshRecoveryAuthority()
+    if self.FlushResponseBatch then self:FlushResponseBatch(true) end
     local s = self.state
     if not s or s.groupTest or self.demo or not self.Client:InRaid() then return end
     local leader, waiting, manual, role = s.leader
@@ -205,9 +206,14 @@ function A:HasRecoveryBallots()
     return true
 end
 
+function A:CanProvideRecoveryCopy()
+    local s=self.state
+    return s and not s.groupTest and (s.leader==self.me or self:HasRecoveryBallots()) or false
+end
+
 function A:RecoveryCopy()
     local s = self.state
-    if not s or s.groupTest or (s.leader~=self.me and not self:HasRecoveryBallots()) then return end
+    if not self:CanProvideRecoveryCopy() then return end
     local backup = self.recoveryBallots
     local copy = self.Copy(s)
     for _, item in ipairs(copy.items) do
@@ -323,7 +329,7 @@ function A:FailRecovery(reason)
     if not self.state then self.recoveryPending=nil end
     self.networkMetrics=self.networkMetrics or {}
     self.networkMetrics.recoveryFailures=(self.networkMetrics.recoveryFailures or 0)+1
-    self:Print(reason.." Use Settings > Advanced > Resynchronise to retry.")
+    self:Print(reason.." Use Settings > Session > Recovery & Sync > Resynchronise to retry.")
     if self.Render then self:Render() end
 end
 
@@ -390,8 +396,8 @@ function A:TickRecovery()
     end
     if phase=="probeWait" then
         local newest = self.state and self.rev or (r.saved and r.saved.rev or 0)
-        local localCopy = self:RecoveryCopy()
-        local ownRev = localCopy and self.rev or (r.saved and r.saved.rev)
+        local localComplete = self:CanProvideRecoveryCopy()
+        local ownRev = localComplete and self.rev or (r.saved and r.saved.rev)
         local source, sourceRev
         for name, offer in pairs(r.offers) do
             if self.roster[name] then
@@ -402,9 +408,9 @@ function A:TickRecovery()
                 end
             end
         end
-        if ownRev == newest and not r.superseded and not r.hostOnline and (localCopy or r.saved)
-            and (next(r.offers) or (localCopy and not r.requirePeer)) then
-            return self:CompleteRecovery(localCopy or r.saved.state, newest)
+        if ownRev == newest and not r.superseded and not r.hostOnline and (localComplete or r.saved)
+            and (next(r.offers) or (localComplete and not r.requirePeer)) then
+            return self:CompleteRecovery(localComplete and self:RecoveryCopy() or r.saved.state, newest)
         end
         if source and sourceRev == newest and not r.superseded and not r.hostOnline then
             r.source,r.rev,r.phase,r.phaseAt=source,newest,"fetchStart",now
@@ -543,9 +549,10 @@ function A:RecoveryPacket(sender, p, channel)
                 self:Print("The loot session host is recovering the loot session. Loot actions are paused.")
                 if self.Render then self:Render() end
             end
-            local complete = self:RecoveryCopy() ~= nil
+            local complete = self:CanProvideRecoveryCopy()
             self:Send({kind="recoveryOffer", sid=s.id, token=p.token, rev=self.rev, complete=complete}, sender, {liveResponse=true})
         elseif channel=="WHISPER" and p.rev==self.rev then
+            if self.RecoveryStatePending and self:RecoveryStatePending(sender,s.id,self.rev,p.token) then return true end
             local copy = self:RecoveryCopy()
             if copy then self:Send({kind="recoveryState", sid=s.id, token=p.token, rev=self.rev, state=copy}, sender, {liveResponse=true}) end
         end

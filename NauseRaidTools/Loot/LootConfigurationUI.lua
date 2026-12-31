@@ -146,7 +146,7 @@ function A:BuildLootConfigurationUI(u,window,text,button,edit,dropdown,position,
     u.lootBossPrompt=button(collection,"",0,0,76,function()
         local c=A:LootConfiguration();c.bossPrompt=not c.bossPrompt;A:SaveLootConfiguration(c)
     end);switch(u.lootBossPrompt)
-    row(collection,"Loot Distribution Prompt","Show newly collected council loot after a corpse closes. Distribute now or leave it in the timer.",144,u.lootBossPrompt,76)
+    row(collection,"Collected Loot Distribution Prompt","Show the Master Looter newly collected council loot after a corpse closes. Distribute now or later.",144,u.lootBossPrompt,76)
     u.lootAutoArchive=button(collection,"",0,0,76,function()
         A:Act("archiveSetting",{enabled=not A:LootConfiguration().autoArchive})
     end);switch(u.lootAutoArchive)
@@ -288,11 +288,14 @@ function A:LayoutLootConfiguration()
     for _,r in ipairs(u.lootQualityRows) do ruleHeight=ruleHeight+(r.expanded and 112 or 60) end
     local tab=self:ActiveSettingsTab("Loot Configuration")
     local selected=tab and tab[2] or "collection"
-    for _,key in ipairs({"collection","rules","exceptions"}) do
-        local height=key=="collection" and (u.lootRoutingStatus:IsShown() and 335 or 276) or key=="rules" and ruleHeight or (138+(u.lootExceptionSize or 0)*34)
+    for _,key in ipairs({"collection","rules","exceptions","alerts"}) do
+        local height=key=="collection" and (u.lootRoutingStatus:IsShown() and 335 or 276)
+            or key=="rules" and ruleHeight or key=="alerts" and 560 or (138+(u.lootExceptionSize or 0)*34)
         local group=u.lootConfigGroups[key]
-        at(group,0,0,body,height);group:SetShown(selected==key)
-        if selected==key then y=height end
+        if group then
+            at(group,0,0,body,height);group:SetShown(selected==key)
+            if selected==key then y=height end
+        end
     end
     local top=0
     for _,r in ipairs(u.lootQualityRows) do
@@ -351,7 +354,7 @@ function A:RenderLootConfigurationUI()
             control.control:SetEnabled(editable and row.expanded)
             control.control:SetText(self:LootRouteRecipientLabel(route and route.target))
         end
-        row.help:SetText(r.action=="assign" and "Equipment → DE; materials → Guild Bank; Other is a fallback. Right-click a recipient to edit its note."
+        row.help:SetText(r.action=="assign" and "Equipment: Disenchant; materials: Guild Bank; Other: fallback. Right-click to edit a recipient note."
             or r.action=="ignore" and "Leave items for manual distribution." or "Collect eligible loot for council; no automatic award.")
     end
     u.lootExceptionSize=#c.exceptions

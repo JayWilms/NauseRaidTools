@@ -1,6 +1,47 @@
 Nause Raid Tools — Release Changelog
 =====================================
 
+1.1.0 — Performance, Stability & Settings
+----------------------------------------
+PERFORMANCE
+- Major performance overhaul across the addon, including Loot Council
+  and SoftRes.
+- Faster loot response processing, voting and synchronisation; fewer
+  redundant messages and less unnecessary background processing.
+- Improved bag scanning, trade timer updates, warning checks and window
+  responsiveness.
+- Reduced memory usage during longer raids; compact archived audit
+  records while retaining award history and candidate responses.
+
+STABILITY
+- Improved recovery after disconnects, reloads and loading screens.
+- More reliable handling of delayed, missing or repeated addon messages.
+- Improved synchronisation for players joining an ongoing raid, without
+  blocking live raid updates.
+- Improved protection against duplicate loot records, stale responses
+  and unintended vote or delivery changes.
+
+SETTINGS
+- Reorganised Settings from 10 categories into 8.
+- Raid Profiles and recovery/sync now sit under Session; Trade Alerts
+  under Loot Rules; Master Looter and backup assistant under Council.
+- One Check Addons entry opens the role-appropriate readiness or version
+  check. The /nrt version shortcut remains available.
+- Loot Council, SoftRes and Assignments tests are in Advanced > Test Modes
+  with a single End Test action.
+- Clearer loot-popup and consumable requirement descriptions, and
+  protection for unsaved tier goals. Existing saved preferences retained.
+
+DIAGNOSTICS
+- Optional local performance recording: /nrt profile start,
+  /nrt profile stop and /nrt diag. Off by default; nothing is uploaded.
+  Copy reports before logout/reload.
+
+Protocol 25: update all raid members together between raids. Local
+regression tests and accelerated 20/40-player simulations pass; live
+Forever client behaviour and actual in-game performance remain to be
+verified.
+
 1.0.10 — Simplified Loot Announcements
 ------------------------------------
 - Eligible council loot pickups post directly to raid chat with the

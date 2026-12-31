@@ -117,7 +117,7 @@ end
 function A:ScanRaidChecks()
     if self.scanningRaidChecks then return self.raidCheckReport end
     self.scanningRaidChecks=true
-    self:RefreshRoster()
+    self:RefreshRoster(true)
     if self.raidReadyCheck and self.raidReadyCheck.roster~=self:RosterKey() then self.raidReadyCheck=nil end
     local roster=self.Copy(self.roster or {})
     if not next(roster) and self.me then roster[self.me]="player" end
@@ -252,6 +252,9 @@ for _,event in ipairs({"READY_CHECK","READY_CHECK_CONFIRM","READY_CHECK_FINISHED
 local dirty=true
 local function shown() return A.ui and A.ui.raidChecks and A.ui.raidChecks:IsShown() end
 events:SetScript("OnEvent",function(_,event,unit,value)
+    if event=="UNIT_AURA" or event=="UNIT_CONNECTION" or event=="UNIT_HEALTH" then
+        if type(unit)~="string" or (unit~="player" and not unit:match("^raid%d+$") and not unit:match("^party%d+$")) then return end
+    end
     if event=="READY_CHECK" then A:RefreshRoster();A:BeginRaidReadyRecord(value)
     elseif event=="READY_CHECK_CONFIRM" then
         local name=A:Name(unit) or A:Resolve(unit);local check=A.raidReadyCheck
@@ -266,7 +269,8 @@ events:SetScript("OnEvent",function(_,event,unit,value)
 end)
 local elapsed=0
 events:SetScript("OnUpdate",function(_,dt)
-    elapsed=elapsed+dt
-    if shown() and elapsed>=1 and (dirty or elapsed>=5 or (A.raidReadyCheck and not A.raidReadyCheck.finished)) then elapsed=0;dirty=false;A:ScanRaidChecks() end
+    elapsed=math.min(5,elapsed+dt)
+    if elapsed<1 then return end
+    if shown() and (dirty or elapsed>=5 or (A.raidReadyCheck and not A.raidReadyCheck.finished)) then elapsed=0;dirty=false;A:ScanRaidChecks() end
 end)
 A.raidCheckEvents=events

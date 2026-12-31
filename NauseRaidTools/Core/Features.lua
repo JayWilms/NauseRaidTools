@@ -283,26 +283,45 @@ function A:DeleteProfile(name)
     return true
 end
 
-function A:PersistSession()
+function A:PersistSession(scope)
     if self.demo or self.recoveryPending or not self:IsLeader() or not self.state or not self.me then return end
     self:InitStorage()
     local now=A.Client:ServerTime()
     local saved=NauseRaidToolsDB.checkpoints[self.me]
     local roster=self:RosterKey()
     if self.checkpointState==self.state and saved and saved.rev==self.rev and saved.state.id==self.state.id then
-        if self.checkpointRoster~=roster then saved.members=copy(self.roster);self.checkpointRoster=roster end
-        saved.savedAt=now
-        return
+        -- A loading-screen checkpoint may have been saved before a staged
+        -- response publication chose its recovery backup/release roster.
+        -- Refresh those fields if publication filled them at the same revision.
+        local metadataMatches=not scope or (saved.state.recoveryBackup==self.state.recoveryBackup
+            and saved.state.compactLootReports==self.state.compactLootReports
+            and (saved.state.releaseRoster~=nil)==(self.state.releaseRoster~=nil) and self.checkpointRoster==roster)
+        if metadataMatches then
+            if self.checkpointRoster~=roster then saved.members=copy(self.roster);self.checkpointRoster=roster end
+            saved.savedAt=now
+            return
+        end
     end
+    local prior=saved and saved.state and saved.state.id==self.state.id and saved.state or nil
+    local snapshot
+    if prior and scope and scope.kind=="host" and scope.publicScoped and self.checkpointState==self.state
+        and self.checkpointRoster==roster and self:ScopeMatches(scope,saved.rev) then
+        snapshot=self:SnapshotDirtyState(self.state,prior,scope,"host")
+        if snapshot then
+            self.networkMetrics=self.networkMetrics or {}
+            self.networkMetrics.scopedHostCheckpoints=(self.networkMetrics.scopedHostCheckpoints or 0)+1
+        end
+    end
+    if not snapshot then snapshot=self.SharedSnapshot and self:SharedSnapshot(self.state,prior) or copy(self.state) end
     NauseRaidToolsDB.checkpoints[self.me] = {
-        protocol = self.protocol, state = self.SharedSnapshot and self:SharedSnapshot(self.state,saved and saved.state and saved.state.id==self.state.id and saved.state or nil) or copy(self.state), rev = self.rev,
-        savedAt = now, members = copy(self.roster),
+        protocol = self.protocol, state = snapshot, rev = self.rev, savedAt = now,
+        members = copy(self.roster),
     }
     self.checkpointState,self.checkpointRoster=self.state,roster
 end
 
 -- A peer checkpoint is a public baseline, never authority to award or trade.
-function A:PersistPeerSession()
+function A:PersistPeerSession(scope)
     local s=self.state
     if not self.me or self.demo or self.recoveryPending or self:IsLeader()
         or not s or s.groupTest or s.leader~=self.leader or not self.Client:InRaid() then return end
@@ -313,18 +332,29 @@ function A:PersistPeerSession()
     if self.peerCheckpointState==s and saved and saved.rev==self.rev and saved.state.id==s.id then
         saved.savedAt=A.Client:ServerTime();return
     end
-    local clean={}
-    for key,value in pairs(s) do if key~="items" then clean[key]=value end end
-    clean.items={}
-    for index,item in ipairs(s.items) do
-        local projection={}
-        for key,value in pairs(item) do
-            if key~="ballots" and key~="votes" and key~="closedResults" and key~="ballotInvalidations" then projection[key]=value end
-        end
-        clean.items[index]=projection
-    end
     local prior=type(saved)=="table" and type(saved.state)=="table" and saved.state.id==s.id and saved.state or nil
-    local public=self.SharedSnapshot and self:SharedSnapshot(clean,prior) or copy(clean)
+    local public
+    if prior and scope and scope.kind=="peer" and self.peerCheckpointState==scope.baseState
+        and self:ScopeMatches(scope,saved.rev) then
+        public=self:SnapshotDirtyState(s,prior,scope,"peer")
+        if public then
+            self.networkMetrics=self.networkMetrics or {}
+            self.networkMetrics.scopedPeerCheckpoints=(self.networkMetrics.scopedPeerCheckpoints or 0)+1
+        end
+    end
+    if not public then
+        local clean={}
+        for key,value in pairs(s) do if key~="items" then clean[key]=value end end
+        clean.items={}
+        for index,item in ipairs(s.items) do
+            local projection={}
+            for key,value in pairs(item) do
+                if key~="ballots" and key~="votes" and key~="closedResults" and key~="ballotInvalidations" then projection[key]=value end
+            end
+            clean.items[index]=projection
+        end
+        public=self.SharedSnapshot and self:SharedSnapshot(clean,prior) or copy(clean)
+    end
     db.peerSessions[self.me]={protocol=self.protocol,rev=self.rev,state=public,savedAt=A.Client:ServerTime()}
     self.peerCheckpointState=s
 end
@@ -361,14 +391,14 @@ function A:RecoveryAvailable()
     self:InitStorage()
     if self.demo or not self:IsLeader() or self.state then return false end
     local saved = NauseRaidToolsDB.checkpoints[self.me]
-    return saved and (saved.protocol == self.protocol or saved.protocol == 23 or saved.protocol == 22 or saved.protocol == 21 or saved.protocol == 19 or saved.protocol == 18 or saved.protocol == 17 or saved.protocol == 3 or saved.protocol == 4 or saved.protocol == 5 or saved.protocol == 6 or saved.protocol == 7 or saved.protocol == 8 or saved.protocol == 9 or saved.protocol == 10 or saved.protocol == 11 or saved.protocol == 12 or saved.protocol == 13) and type(saved.state) == "table"
+    return saved and (saved.protocol == self.protocol or saved.protocol == 24 or saved.protocol == 23 or saved.protocol == 22 or saved.protocol == 21 or saved.protocol == 19 or saved.protocol == 18 or saved.protocol == 17 or saved.protocol == 3 or saved.protocol == 4 or saved.protocol == 5 or saved.protocol == 6 or saved.protocol == 7 or saved.protocol == 8 or saved.protocol == 9 or saved.protocol == 10 or saved.protocol == 11 or saved.protocol == 12 or saved.protocol == 13) and type(saved.state) == "table"
         and not saved.state.groupTest and saved.state.leader == self.me and type(saved.savedAt) == "number"
         and A.Client:ServerTime() >= saved.savedAt and A.Client:ServerTime() - saved.savedAt <= 43200
 end
 
 function A:ResumeSession()
     if self.recoveryPending or self.recoveryHasNewer then
-        self:Print("The saved checkpoint could be stale. Use Settings > Advanced > Resynchronise to retry recovery.");return false
+        self:Print("The saved checkpoint could be stale. Use Settings > Session > Recovery & Sync > Resynchronise to retry recovery.");return false
     end
     if not self:RecoveryAvailable() then self:Print("No compatible saved session from the last 12 hours is available for this raid leader."); return false end
     local saved = NauseRaidToolsDB.checkpoints[self.me]
@@ -383,6 +413,8 @@ end
 function A:RestoreSession(saved, recovered)
     self.state, self.rev = copy(saved.state), saved.rev + 1
     local s = self.state
+    -- Upgrade legacy receipt rows before publishing the recovered session.
+    if self.CompactNativeReceiptLedger then self:CompactNativeReceiptLedger(s) end
     if recovered and self.gameLeader~=nil then s.delegatedHost=self.gameLeader~=self.me or nil end
     if s.leader~=self.me then s.previousHost=s.leader end
     s.leader = self.me
@@ -445,7 +477,7 @@ function A:RestoreSession(saved, recovered)
     end
     if self.ImportArchivedAwards then self:ImportArchivedAwards() end
     -- The restored baseline is needed before other clients can act again.
-    self:Publish(nil,{liveResponse=true})
+    self:Publish(nil,{liveResponse=true,resumeHistory=not recovered and saved.protocol==self.protocol})
     self:Changed()
     self:Print(recovered and "Loot session recovered. Check any in-flight deliveries before re-enabling automatic loot routing."
         or "Saved session resumed. Loot, responses and valid council votes have been restored.")

@@ -123,6 +123,66 @@ function A:ImportArchivedAwards()
     self.archiveImportError=nil
 end
 
+-- Full local audits can contain forty candidate response tables each. Store
+-- immutable archived rows as one length-prefixed string, not a permanent
+-- tree of Lua tables. The network journal and user-facing History are
+-- unchanged. Old/unsupported records are preserved in their original form.
+local LOCAL_AUDIT_LIMIT=128*1024
+local function sameAudit(a,b)
+    if type(a)~=type(b) then return false end
+    if type(a)~="table" then return a==b end
+    for k,v in pairs(a) do if not sameAudit(v,b[k]) then return false end end
+    for k in pairs(b) do if a[k]==nil then return false end end
+    return true
+end
+function A:PackLocalArchive(row)
+    if type(row)~="table" or row.packedVersion or type(row.item)~="table" or type(row.tracked)~="table"
+        or type(self.Encode)~="function" or type(self.Decode)~="function" then return row end
+    local ok,encoded=pcall(self.Encode,row)
+    if not ok or #encoded>LOCAL_AUDIT_LIMIT then return row end
+    -- The generic decoder has explicit depth/size bounds. Verify exact
+    -- equality before replacing the record; unusual data stays lossless.
+    local decoded,restored=pcall(self.Decode,encoded)
+    if not decoded or not sameAudit(row,restored) then return row end
+    return {key=row.key,archivedAt=row.archivedAt,by=row.by,packedVersion=1,packedData=encoded}
+end
+function A:ReadLocalArchive(row)
+    if type(row)~="table" then return end
+    if not row.packedVersion then return self.Copy(row) end
+    if row.packedVersion~=1 or type(row.packedData)~="string" or #row.packedData>LOCAL_AUDIT_LIMIT then return end
+    local ok,decoded=pcall(self.Decode,row.packedData)
+    if ok and type(decoded)=="table" and decoded.key==row.key and decoded.archivedAt==row.archivedAt
+        and decoded.by==row.by and type(decoded.item)=="table" and type(decoded.tracked)=="table" then return decoded end
+end
+
+-- Convert one retained audit per quiet tick. This also migrates legacy
+-- tables gradually. Never enqueue extra work in the award reducer, and
+-- yield while combat, live responses or recovery make latency important.
+function A:TickLocalArchiveCompaction()
+    if self.demo or self.recoveryPending or self.responseWorldLoading or self.pendingResponseBatch then return end
+    local db=NauseRaidToolsDB;local rows=type(db)=="table" and db.archives
+    if type(rows)~="table" then return end
+    if self.archiveCompactSource~=rows or self.archiveCompactCount~=#rows then
+        self.archiveCompactSource,self.archiveCompactCount,self.archiveCompactCursor=rows,#rows,1
+    end
+    local i=self.archiveCompactCursor or 1
+    while i<=#rows and type(rows[i])=="table" and rows[i].packedVersion do i=i+1 end
+    self.archiveCompactCursor=i
+    if i>#rows then return end
+    if self.Client:Combat() then return end
+    for _,item in ipairs(self.state and self.state.items or {}) do
+        if item.status=="open" or item.voting=="open" then return end
+    end
+    local row=rows[i]
+    local packed=self:PackLocalArchive(row)
+    if packed~=row then
+        rows[i]=packed
+        self.networkMetrics=self.networkMetrics or {}
+        self.networkMetrics.localArchiveCompactions=(self.networkMetrics.localArchiveCompactions or 0)+1
+    end
+    self.archiveCompactCursor=i+1
+end
+
 function A:ReduceArchive(sender,p)
     local s=self.state
     local automatic=p.op=="autoArchiveCompleted"
@@ -191,6 +251,9 @@ function A:ReduceArchive(sender,p)
     s.archivedCount=(s.archivedCount or 0)+#prepared
     if automatic then s.autoArchivedCount=(s.autoArchivedCount or 0)+#prepared end
     while #retained>self.limits.retainedArchives do table.remove(retained,1) end
+    -- At capacity the array may have the same length after old rows shift.
+    -- Restart the inexpensive scan, not the expensive packing itself.
+    self.archiveCompactCursor=1
     -- Merge the final audit locally before publication/checkpointing; peers
     -- do the same on the received archive journal.
     self:ImportArchivedAwards()
@@ -210,17 +273,86 @@ function A:TickAutoArchive()
     self:Act("autoArchiveCompleted",{expectedRevision=self.rev})
 end
 
+-- Only transient local data is pruned here. The authoritative native receipt
+-- ledger, retired GUIDs, saved audit, and unresolved delivery journals must
+-- survive until their normal session/recovery lifecycle finishes.
 function A:PruneActiveCaches()
     local s=self.state
-    local active={}
-    for _, item in ipairs(s and s.items or {}) do
-        active[s.id..":"..item.id..":"..(item.responseRound or 0)]=true
-        active[s.id..":"..item.id..":"..(item.round or 0)]=true
+    local sid=s and s.id
+    if not s and (self.recoveryPending or self.responseWorldLoading) then return end
+    self.activeCacheRevision=self.rev
+    if self.activeCacheSID~=sid then
+        self.activeCacheSID=sid
+        self.popupSeen={}
     end
-    for _,name in ipairs({"voteDrafts","candidateOrders","noteDrafts"}) do
-        for key in pairs(self[name] or {}) do if not active[key] then self[name][key]=nil end end
+    local responseKeys,voteKeys,items,copies,guids,popups,links={},{},{},{},{},{},{}
+    for _,item in ipairs(s and s.items or {}) do
+        responseKeys[sid..":"..item.id..":"..(item.responseRound or 0)]=true
+        voteKeys[sid..":"..item.id..":"..(item.round or 0)]=true
+        items[item.id]=item
+        if item.responsePopup then popups[item.responsePopup]=true end
+        local id=type(item.link)=="string" and tonumber(item.link:match("item:(%d+)"))
+        if id then links[id]=true end
     end
-    for id in pairs(self.privateVoting or {}) do if not self:ItemByID(id) then self.privateVoting[id]=nil end end
+    for _,entry in ipairs(s and s.trackedLoot or {}) do
+        copies[entry.id]=true
+        if entry.guid then guids[entry.guid]=true end
+        local id=type(entry.link)=="string" and tonumber(entry.link:match("item:(%d+)"))
+        if id then links[id]=true end
+    end
+    local removed=0
+    local function prune(table_,valid)
+        for key,row in pairs(table_ or {}) do
+            if not valid(key,row) then table_[key]=nil;removed=removed+1 end
+        end
+    end
+    prune(self.voteDrafts,function(key)return voteKeys[key] end)
+    for _,name in ipairs({"candidateOrders","noteDrafts"}) do prune(self[name],function(key)return responseKeys[key] end) end
+    prune(self.popupSeen,function(id,round)return items[id] and items[id].responseRound==round end)
+    for _,name in ipairs({"responseReceipts","pendingPersonalResponses"}) do
+        prune(self[name],function(id,row)return items[id] and row.sid==sid and row.round==items[id].responseRound end)
+    end
+    for _,name in ipairs({"privateVoting","pendingCouncilVotes"}) do
+        prune(self[name],function(id,row)return items[id] and row.sid==sid and row.round==items[id].round end)
+    end
+    if self.responsePopupSession==sid then prune(self.localResponsePopups,function(id)return popups[id] end)
+    else self.localResponsePopups,self.responsePopupSession=nil,nil end
+    if self.responseSentSession==sid then prune(self.responseSentAt,function(id)return popups[id] end)
+    else self.responseSentAt,self.responseSentSession=nil,nil end
+    prune(self.lootSuggestionNotices,function(id)return copies[id] end)
+    prune(self.bagRouteAttempts,function(id)return copies[id] end)
+    prune(self.lootHolderClaims,function(guid)return guids[guid] end)
+    prune(self.itemPreloadSeen,function(id)return links[id] end)
+    -- Hidden response cards were intentionally not repainted. Release their
+    -- full old item/response tables when a loot copy leaves the active set.
+    if self.ui and not self.nrtBuildingUI then
+        for _,card in ipairs(self.ui.responseCards or {}) do
+            if card.item then
+                local item=items[card.item.id]
+                local key=item and (sid..":"..item.id..":"..(item.responseRound or 0))
+                if not item or card.key~=key then
+                    if self.responseHoverCard==card and self.ClearResponseItemTooltip then self:ClearResponseItemTooltip(self.responseHoverOwner) end
+                    card.item,card.key,card.answered,card.options,card.reason,card.transmog=nil,nil,nil,nil,nil,nil
+                    card.note:ClearFocus();card:Hide()
+                    self.responseCardPaint=nil;removed=removed+1
+                else card.item=item end
+            end
+        end
+    end
+    if removed>0 then
+        self.networkMetrics=self.networkMetrics or {}
+        self.networkMetrics.memoryCachePrunes=(self.networkMetrics.memoryCachePrunes or 0)+removed
+    end
+    -- A confirmed idle session must not retain bag indexes or stale item
+    -- previews. Do not touch unresolved native/trade receipt evidence.
+    if not s and not self.recoveryPending and not self.responseWorldLoading then
+        self.lootBagSnapshotSID,self.lootBagFirstSeen,self.bagTimerCache=nil,nil,nil
+        self.lootBagIndex,self.lootBagIndexAt,self.lootBagIndexSID=nil,nil,nil
+        self.lootReportSession,self.lootReportPending,self.lootScanSID=nil,nil,nil
+        self.lootNewEvidence,self.pendingLootItems,self.lootHolderClaimSent=nil,nil,nil
+        self.responseCardPaint,self.responseEligibilityKey,self.lastLocalResponsePopup=nil,nil,nil
+        self.publicBaseline,self.publicBaselineRev,self.recentBaselines=nil,nil,nil
+    end
 end
 function A:ReviewArchive()
     if not self:IsMaster() or not self.state then return end

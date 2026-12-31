@@ -19,20 +19,23 @@ end
 
 function A:ResponseItems()
     local rows,hidden={},0
-    local professions,config=nil,self:LootConfiguration()
+    local professions,config
     for _,item in ipairs(self.state and self.state.items or {}) do
         -- Keep expired rounds for review while awaiting an award. Completed
         -- awards belong in Voting/History, not a later response prompt.
-        if self:CouncilItemVisible(item,config) and (item.status=="open" or item.status=="closed") then
-            local details = self:ItemDetails(item)
-            local status, reason = self:ClassEligibility(item, nil, details)
-            local _,profession = self:RecipeIdentity(item.link,details.classID,details.subclassID)
-            if profession and professions == nil then
-                professions = knownProfessions(self.Client, self.Client:Call("GetProfessions")) or false
+        if (item.status=="open" or item.status=="closed") then
+            config=config or self:LootConfiguration()
+            if self:CouncilItemVisible(item,config) then
+                local details = self:ItemDetails(item)
+                local status, reason = self:ClassEligibility(item, nil, details)
+                local _,profession = self:RecipeIdentity(item.link,details.classID,details.subclassID)
+                if profession and professions == nil then
+                    professions = knownProfessions(self.Client, self.Client:Call("GetProfessions")) or false
+                end
+                if status == "Restricted" or (profession and professions and not professions[profession]) then
+                    hidden=hidden+1
+                else rows[#rows+1]={item=item,status=status,reason=reason} end
             end
-            if status == "Restricted" or (profession and professions and not professions[profession]) then
-                hidden=hidden+1
-            else rows[#rows+1]={item=item,status=status,reason=reason} end
         end
     end
     return rows,hidden
@@ -66,10 +69,76 @@ function A:PersonalSelection(item)
     return self:PendingPersonalResponse(item) or self:PersonalResponse(item)
 end
 function A:PreparePersonalResponse(data)
+    -- Retain the request sequence over a normal reload, so a delayed receipt
+    -- from before the reload cannot acknowledge a different local selection.
+    local db=NauseRaidToolsDB
+    if not self.personalResponseSerial and type(db)=="table" and self.me then
+        local prior=type(db.personalResponseSerials)=="table" and db.personalResponseSerials[self.me]
+        if type(prior)=="number" and prior%1==0 and prior>=0 and prior<=1000000000 then self.personalResponseSerial=prior end
+    end
     self.personalResponseSerial=(self.personalResponseSerial or 0)%1000000000+1
+    if type(db)=="table" and self.me then
+        if type(db.personalResponseSerials)~="table" then db.personalResponseSerials={} end
+        db.personalResponseSerials[self.me]=self.personalResponseSerial
+    end
     data.responseRequest=self.personalResponseSerial
+    local item=self:ItemByID(data.item)
+    local actual=item and self:PersonalResponse(item)
+    data.expectedResponseRevision=actual and actual.revision or 0
     self.pendingPersonalResponses=self.pendingPersonalResponses or {}
-    self.pendingPersonalResponses[data.item]={sid=data.sid,round=data.responseRound,request=data.responseRequest,choice=data.choice,note=data.note,equipment=self.Copy(data.equipment),equipmentStamp=data.equipmentStamp}
+    self.pendingPersonalResponses[data.item]={sid=data.sid,round=data.responseRound,request=data.responseRequest,choice=data.choice,
+        note=data.note:gsub("[%c|]",""),equipment=self.Copy(data.equipment),equipmentStamp=data.equipmentStamp,
+        data=self.Copy(data),createdAt=self.Client:Uptime(),queuedAt=self.Client:Uptime(),attempts=0}
+end
+
+function A:MarkPersonalResponseSent(id,request,sid)
+    local pending=self.pendingPersonalResponses and self.pendingPersonalResponses[id]
+    if pending and pending.request==request and pending.sid==sid then
+        pending.sentAt=self.Client:Uptime();pending.attempts=(pending.attempts or 0)+1
+    end
+end
+
+-- Retry only an unconfirmed current selection, never a vote or award. The
+-- host compares the original response revision before accepting a retry.
+-- Delay retries when its multipart traffic is still making progress.
+function A:TickPendingPersonalResponses()
+    if not next(self.pendingPersonalResponses or {}) then return end
+    local now=self.Client:Uptime()
+    local failed,changed=false,false
+    for id,pending in pairs(self.pendingPersonalResponses) do
+        local item=self.state and self:ItemByID(id)
+        if not item or pending.sid~=self.state.id or pending.round~=item.responseRound then
+            self.pendingPersonalResponses[id]=nil;changed=true
+        elseif not self:PendingPersonalResponse(item) then changed=true
+        elseif pending.data then
+            if item.status~="open" or not self:CanRespondToItem(item) or now-(pending.createdAt or pending.queuedAt)>=120 then
+                self.pendingPersonalResponses[id]=nil;failed,changed=true,true
+            elseif not self.responseWorldLoading and not self.recoveryPending and not self:IsLeader()
+                and not self.Client:Combat() and self.leader and self:RecoveryOnline(self.leader)~=false
+                and not self:PersonalResponseQueued(pending.request,pending.sid) then
+                local elapsed=now-(pending.sentAt or pending.queuedAt)
+                local delay=self:ReceivingHostTransfer() and 45 or 12
+                if elapsed>=delay then
+                    if (pending.attempts or 0)<3 then
+                        if self:Send({kind="request",data=self.Copy(pending.data)},self.leader) then
+                            pending.queuedAt=now;pending.sentAt=nil
+                            self.networkMetrics=self.networkMetrics or {}
+                            self.networkMetrics.responseRetries=(self.networkMetrics.responseRetries or 0)+1
+                        else
+                            self.pendingPersonalResponses[id]=nil;failed,changed=true,true
+                        end
+                    else self.pendingPersonalResponses[id]=nil;failed,changed=true,true end
+                end
+            end
+        end
+    end
+    if failed then
+        self.networkMetrics=self.networkMetrics or {}
+        self.networkMetrics.responseTimeouts=(self.networkMetrics.responseTimeouts or 0)+1
+        self:Print("A loot response was not confirmed. Checking the current session; respond again if the item is still open.")
+        self:RequestSync()
+    end
+    if changed and self.Render then self:Render() end
 end
 function A:ClearPendingPersonalResponse(request)
     local changed=false
@@ -78,7 +147,7 @@ function A:ClearPendingPersonalResponse(request)
     end
     if changed and self.ui then self:Render() end
 end
-function A:AcceptPersonalReceipt(data)
+function A:AcceptPersonalReceipt(data,deferRender)
     if type(data)~="table" or not self.state or data[1]~=self.state.id then return false end
     local item=type(data[2])=="number" and self:ItemByID(data[2])
     if not item or data[3]~=item.responseRound or type(data[4])~="number" or not self:ResponseOption(data[4],item)
@@ -90,7 +159,8 @@ function A:AcceptPersonalReceipt(data)
     end
     local pending=self:PendingPersonalResponse(item)
     if pending and pending.request==data[6] then self.pendingPersonalResponses[item.id]=nil end
-    self:Render();return true
+    if not deferRender then self:Render() end
+    return true
 end
 
 function A:SelectResponseItem(id)
@@ -456,7 +526,7 @@ function A:RenderResponseCards(rows,hidden)
     end
     for i=#rows+1,#u.responseCards do
         local card=u.responseCards[i]
-        card.item,card.key=nil,nil
+        card.item,card.key,card.answered,card.options,card.reason,card.transmog=nil,nil,nil,nil,nil,nil
         card.note:ClearFocus()
         card:Hide()
     end

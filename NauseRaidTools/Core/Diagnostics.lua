@@ -15,7 +15,13 @@ function A:DiagnosticEvent(event,code)
 end
 function A:StartDiagnostics()
     self.diagnosticRecording,self.diagnosticEvents,self.diagnosticStarted=true,{},self.Client:Uptime()
-    self:Print("Local diagnostic recording started (latest 200 technical events). the Stop Recording button ends it; Settings > Advanced > Diagnostics opens a report to copy. Nothing is uploaded.")
+    if self.StartPerformanceMonitor then self:StartPerformanceMonitor() end
+    self:Print("Local performance and technical event recording started. /nrt profile stop ends it; /nrt diag opens the copyable report. Nothing is uploaded.")
+end
+function A:StopDiagnostics()
+    self.diagnosticRecording=false
+    if self.StopPerformanceMonitor then self:StopPerformanceMonitor() end
+    self:Print("Diagnostic recording stopped. /nrt diag opens your report.")
 end
 function A:DiagnosticReport()
     local lines={"Nause Raid Tools diagnostic report", "Addon: "..self.version.." | protocol "..self.protocol,
@@ -29,8 +35,9 @@ function A:DiagnosticReport()
     lines[#lines+1]="Client: "..(ok and technical(version) or "Unknown").." | build "..technical(build).." | interface "..technical(interface)
     lines[#lines+1]="Item data: native client APIs"
     local queued,age,bytes=self:NetworkQueueStats()
-    lines[#lines+1]=string.format("Queue: %d fragments | %.1fs oldest | %d payload bytes",queued,age,bytes or 0)
     local metrics=self.networkMetrics or {}
+    lines[#lines+1]=string.format("Queue: %d fragments | %.1fs oldest | %d payload bytes%s",queued,age,bytes or 0,
+        (metrics.deferredQueueBatches or 0)>0 and " (upper bound before compression)" or "")
     local recovery=self.recovery
     lines[#lines+1]="Recovery: "..(recovery and self:RecoveryProgressText()
         or self.recoveryFailed and "verification failed" or self.recoveryPending and "waiting for host" or "idle")
@@ -38,16 +45,43 @@ function A:DiagnosticReport()
         metrics.lastRecoveryQueueWait and string.format("%.1fs",metrics.lastRecoveryQueueWait) or "not recorded",metrics.recoveryFailures or 0)
     lines[#lines+1]=string.format("Ignored background requests: %d expired assignments | %d unrelated trades",metrics.staleCorpseRequests or 0,metrics.irrelevantTradeReports or 0)
     lines[#lines+1]=string.format("Duplicate assignment confirmations: %d without new broadcasts",metrics.duplicateCorpseRequests or 0)
-    lines[#lines+1]=string.format("Queue peaks: %d fragments | %.1fs oldest | %d bytes | send failures %d | overflows %d",
+    lines[#lines+1]=string.format("Queue peaks (upper bounds): %d fragments | %.1fs oldest | %d bytes | send failures %d | overflows %d",
         metrics.maxFragments or 0,metrics.maxAge or 0,metrics.maxBytes or 0,metrics.sendFailures or 0,metrics.overflows or 0)
     lines[#lines+1]="Last send result: "..technical(metrics.lastResult)
     lines[#lines+1]=string.format("Throttle events: %d | minimum spacing: %.2fs | target refill: %.2f/s",metrics.throttleEvents or 0,metrics.sendInterval or 0.10,metrics.refillRate or 1)
     lines[#lines+1]=string.format("Transport: %d lockdown rejections | %d coalesced batches | %d duplicate assignment states skipped | %d response-only private updates skipped",
         metrics.lockdownEvents or 0,metrics.coalescedBatches or 0,metrics.assignmentDuplicates or 0,metrics.privateResponseSkips or 0)
+    lines[#lines+1]=string.format("Response publication: %d accepted | %d batches | %d largest | %.3fs longest staging | %d pending",
+        metrics.stagedResponses or 0,metrics.responsePublicationBatches or 0,metrics.maxResponseBatch or 0,
+        metrics.maxResponseBatchWait or 0,self.pendingResponseBatch and #self.pendingResponseBatch.rows or 0)
+    lines[#lines+1]=string.format("Deferred response encoding: %d queued | %d encoded | %d superseded before encoding | %d pending (queue estimate) | %d raw fallbacks | %d failures",
+        metrics.deferredResponseEncodes or 0,metrics.materializedResponses or 0,metrics.supersededResponseEncodes or 0,metrics.deferredQueueBatches or 0,metrics.lazyEncodeFallbacks or 0,metrics.lazyEncodeFailures or 0)
+    lines[#lines+1]=string.format("Response recovery: %d retries | %d duplicate responses re-acknowledged | %d unconfirmed timeouts | %d stalled fragment assemblies replaced | %d fresh assembly limit drops",
+        metrics.responseRetries or 0,metrics.responseReplayAcks or 0,metrics.responseTimeouts or 0,metrics.stalledAssembliesEvicted or 0,metrics.assemblyLimitDrops or 0)
     lines[#lines+1]=string.format("Loot traffic: %d compact readings | %d queued/recent duplicate readings skipped | %d no-change reports ignored | %d equipment retries skipped",
         metrics.compactLootReadings or 0,metrics.lootReportDuplicates or 0,metrics.noChangeLootReports or 0,metrics.equipmentReportDuplicates or 0)
     lines[#lines+1]=string.format("CPU/UI: %d hidden council paints skipped | %d hidden loot paints skipped | %d unchanged voting layouts skipped | %d response paints skipped | %d candidate paints skipped | %d background item projections skipped | %d bag tooltip rereads skipped",
         metrics.hiddenCouncilSkips or 0,metrics.hiddenLootSkips or 0,metrics.votingLayoutSkips or 0,metrics.responsePaintSkips or 0,metrics.candidatePaintSkips or 0,metrics.publicItemProjectionSkips or 0,metrics.bagTooltipSkips or 0)
+    lines[#lines+1]=string.format("Resync: %d active-transfer periodic syncs skipped | %d large single-member views isolated",
+        metrics.activeSyncSkips or 0,metrics.isolatedSyncViews or 0)
+    local retained,packed=0,0
+    for _,row in ipairs(NauseRaidToolsDB and NauseRaidToolsDB.archives or {}) do
+        retained=retained+1
+        if type(row)=="table" and row.packedVersion==1 then packed=packed+1 end
+    end
+    lines[#lines+1]=string.format("Local award audits: %d retained | %d packed losslessly | %d rows compacted in background",retained,packed,metrics.localArchiveCompactions or 0)
+    lines[#lines+1]=string.format("Transient memory: %d obsolete local cache entries removed",metrics.memoryCachePrunes or 0)
+    lines[#lines+1]=string.format("Background inventory: %d full scans | %d targeted refreshes | %d idle refreshes without slot reads | %d bag slots read",
+        metrics.bagFullScans or 0,metrics.bagTargetedScans or 0,metrics.bagIdleSkips or 0,metrics.bagSlotsRead or 0)
+    lines[#lines+1]=string.format("Scoped state: %d public projections | %d full fallbacks | %d host checkpoints | %d peer checkpoints",
+        metrics.scopedPublicSnapshots or 0,metrics.scopedPublicFallbacks or 0,metrics.scopedHostCheckpoints or 0,metrics.scopedPeerCheckpoints or 0)
+    local nativeCount,packedCount=0,0
+    for _,row in pairs(self.state and self.state.nativeReceipts or {}) do
+        nativeCount=nativeCount+1;if type(row)=="string" then packedCount=packedCount+1 end
+    end
+    lines[#lines+1]=string.format("Native receipts: %d retained | %d compact | %d shared contexts",nativeCount,packedCount,#(self.state and self.state.nativeReceiptContexts or {}))
+    lines[#lines+1]=string.format("Large snapshots: %d queued | %d planned pages | %d encoded | %d assembled",
+        metrics.pagedSnapshots or 0,metrics.snapshotPages or 0,metrics.snapshotPagesEncoded or 0,metrics.assembledSnapshots or 0)
     local traffic={}
     for kind,count in pairs(metrics.sentFragmentsByKind or {}) do traffic[#traffic+1]={kind=kind,count=count} end
     table.sort(traffic,function(a,b) return a.count>b.count end)
@@ -147,6 +181,7 @@ function A:DiagnosticReport()
         native and native.confirmed or 0,native and native.failed or 0,pendingNative,native and native.recordErrors or 0,native and native.active and "yes" or "no")
     lines[#lines+1]="API presence (presence alone does not verify behaviour):"
     for _,api in ipairs(self.Client:APIInventory()) do lines[#lines+1]=api.name..": "..(api.available and "present" or "MISSING") end
+    if self.PerformanceReportLines then self:PerformanceReportLines(lines) end
     lines[#lines+1]="Recording: "..(self.diagnosticRecording and "on" or "off").." | latest 200 events, current login only"
     for _,event in ipairs(self.diagnosticEvents or {}) do
         lines[#lines+1]=string.format("+%.1fs %s%s",event.at,event.event,event.code and (" code="..event.code) or "")
@@ -156,7 +191,7 @@ function A:DiagnosticReport()
 end
 function A:BuildDiagnosticUI(u,window,text,button)
     u.diagnostics=window("NauseRaidToolsDiagnostics","Local Diagnostics — Select and Copy Report",780,570)
-    text(u.diagnostics,"Read-only addon report. Ctrl+A / Ctrl+C in the box; share it yourself if needed.",11,20,-48,720)
+    text(u.diagnostics,"Record timings + events locally. Stop recording, then Ctrl+A / Ctrl+C to share the report.",11,20,-48,720)
     local scroll=A:CreateScrollFrame(u.diagnostics)
     scroll:SetPoint("TOPLEFT",20,-78);scroll:SetSize(720,420)
     local box=CreateFrame("EditBox",nil,scroll)
@@ -178,7 +213,7 @@ function A:BuildDiagnosticUI(u,window,text,button)
     scroll:SetScrollChild(box);u.diagnosticText=box
     button(u.diagnostics,"Refresh Report",20,-520,215,function() A:ShowDiagnostics() end)
     button(u.diagnostics,"Start Recording",260,-520,215,function() A:StartDiagnostics();A:ShowDiagnostics() end)
-    button(u.diagnostics,"Stop Recording",500,-520,215,function() A.diagnosticRecording=false;A:ShowDiagnostics() end)
+    button(u.diagnostics,"Stop Recording",500,-520,215,function() A:StopDiagnostics();A:ShowDiagnostics() end)
 end
 function A:ShowDiagnostics()
     self:BuildUI()

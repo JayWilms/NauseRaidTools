@@ -57,6 +57,15 @@ function A:StartVersionCheck(show,requestedScope)
     end
     self:RenderVersionCheck();return true
 end
+-- One Settings entry, selecting the proven role-appropriate check. The
+-- version-only command remains available even to loot controllers for
+-- cross-protocol troubleshooting; never send both probes from one click.
+function A:ShowAddonReadiness()
+    if not self.demo and self.Client:InGroup() and self:IsLootController() then
+        return self:StartAddonCheck(true)
+    end
+    return self:StartVersionCheck(true)
+end
 function A:VersionCheckMessage(prefix,message,channel,rawSender)
     if prefix~=PREFIX or type(message)~="string" or #message>255 then return end
     if channel~="RAID" and channel~="PARTY" and channel~="WHISPER" then return end

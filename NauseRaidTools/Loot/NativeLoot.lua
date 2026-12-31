@@ -116,6 +116,102 @@ function A:TickCouncilLootPrompt()
     self:ShowCouncilLootPrompt({sid=chosen.sid,queue=entries})
 end
 
+-- Receipt contexts intern the repeated, immutable policy/item fields. Each
+-- event retains the exact source, quantity, time, slot and award identities.
+-- This is lossless: never discard a token or use a collision-prone hash.
+local contextFields={"target","link","quality","reason","note","revision"}
+local eventFields={"source","slot","quantity","at","item","tracked"}
+local function contextKey(r)
+    local parts={}
+    for _,field in ipairs(contextFields) do
+        local value=r[field]
+        if field=="quality" or field=="revision" then
+            if not integer(value,0,1000000000) then return end
+            value=string.format("%.0f",value)
+        elseif type(value)~="string" then return end
+        parts[#parts+1]=#value..":"..value
+    end
+    return table.concat(parts)
+end
+local contextIndices=setmetatable({},{__mode="k"})
+local function contextIndex(s)
+    local contexts=s.nativeReceiptContexts
+    local cache=contextIndices[contexts]
+    if not cache or cache.count~=#contexts then
+        cache={count=#contexts,keys={}}
+        for id,context in ipairs(contexts) do
+            local key=type(context)=="table" and contextKey(context)
+            if key then cache.keys[key]=id end
+        end
+        contextIndices[contexts]=cache
+    end
+    return cache
+end
+function A:PackNativeReceipt(s,r)
+    local key=contextKey(r)
+    if not key or not integer(r.quantity,1,10000) or not integer(r.slot,1,40)
+        or not integer(r.at,0,10000000000) or type(r.source)~="string" or #r.source>100
+        or not r.source:match("^[%w%-]+$") or (r.item~=nil and not integer(r.item,1,1000000000))
+        or (r.tracked~=nil and not integer(r.tracked,1,1000000000)) then return end
+    -- Do not silently discard any fields from a future/unknown saved format.
+    for field in pairs(r) do
+        local known=false
+        for _,f in ipairs(contextFields) do if field==f then known=true;break end end
+        if not known then for _,f in ipairs(eventFields) do if field==f then known=true;break end end end
+        if not known then return end
+    end
+    if s.nativeReceiptContexts~=nil and type(s.nativeReceiptContexts)~="table" then return end
+    s.nativeReceiptContexts=s.nativeReceiptContexts or {}
+    local contexts=s.nativeReceiptContexts
+    local cache=contextIndex(s)
+    local id=cache.keys[key]
+    if not id then
+        -- The wire codec admits at most 10000 keys in a table. Retain the
+        -- legacy exact row instead of dropping evidence if this cap is hit.
+        if #contexts>=10000 then return end
+        local context={}
+        for _,field in ipairs(contextFields) do context[field]=r[field] end
+        id=#contexts+1;contexts[id]=context;cache.count=id;cache.keys[key]=id
+    end
+    return string.format("%.0f:%.0f:%.0f:%.0f:%.0f:%.0f:%s",id,r.quantity,r.slot,r.at,r.item or 0,r.tracked or 0,r.source)
+end
+function A:NativeReceiptRecord(s,token)
+    local row=s and s.nativeReceipts and s.nativeReceipts[token]
+    if type(row)=="table" then return row end -- older checkpoints
+    if type(row)~="string" then return end
+    local context,quantity,slot,at,item,tracked,source=row:match("^(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):([%w%-]+)$")
+    local c=context and s.nativeReceiptContexts and s.nativeReceiptContexts[tonumber(context)]
+    if type(c)~="table" or not contextKey(c) then return end
+    local r={quantity=tonumber(quantity),slot=tonumber(slot),at=tonumber(at),source=source}
+    item,tracked=tonumber(item),tonumber(tracked)
+    if item~=0 then r.item=item end;if tracked~=0 then r.tracked=tracked end
+    for _,field in ipairs(contextFields) do r[field]=c[field] end
+    return r
+end
+function A:NativeReceiptMatches(s,p)
+    local r=self:NativeReceiptRecord(s,p.token)
+    if not r then return false end
+    for _,field in ipairs(contextFields) do if r[field]~=p[field] then return false end end
+    for _,field in ipairs({"quantity","source","slot","at"}) do if r[field]~=p[field] then return false end end
+    return true
+end
+function A:CompactNativeReceiptLedger(s)
+    if type(s.nativeReceipts)~="table" then return end
+    for token,row in pairs(s.nativeReceipts) do
+        if type(row)=="table" then
+            local packed=self:PackNativeReceipt(s,row)
+            if packed then s.nativeReceipts[token]=packed end
+        end
+    end
+end
+function A:StoreNativeReceipt(s,p,entry)
+    local row={target=p.target,link=p.link,quantity=p.quantity,source=p.source,slot=p.slot,
+        quality=p.quality,reason=p.reason,note=p.note,revision=p.revision,at=p.at,
+        item=entry and entry.item,tracked=entry and entry.id}
+    s.nativeReceipts=s.nativeReceipts or {}
+    s.nativeReceipts[p.token]=self:PackNativeReceipt(s,row) or row
+end
+
 -- Native receipts identify a distribution event, never a physical bag GUID.
 function A:ReduceNativeReceipt(sender,p)
     local s=self.state
@@ -125,12 +221,9 @@ function A:ReduceNativeReceipt(sender,p)
         or type(p.source)~="string" or #p.source>100 or not p.source:match("^[%w%-]+$")
         or not integer(p.slot,1,40) or not integer(p.revision,0,1000000000) or not integer(p.at,0,self.Client:ServerTime()+5)
         or self.Client:ServerTime()-p.at>43200 then return false,"Invalid native delivery record." end
-    s.nativeReceipts=s.nativeReceipts or {}
-    local previous=s.nativeReceipts[p.token]
+    local previous=s.nativeReceipts and s.nativeReceipts[p.token]
     if previous then
-        if previous.target~=p.target or previous.link~=p.link or previous.quantity~=p.quantity
-            or previous.source~=p.source or previous.slot~=p.slot or previous.quality~=p.quality
-            or previous.reason~=p.reason or previous.note~=p.note or previous.revision~=p.revision or previous.at~=p.at then return false,"Conflicting native delivery record." end
+        if not self:NativeReceiptMatches(s,p) then return false,"Conflicting native delivery record." end
         return true,nil,true
     end
     local config=p.revision==(s.lootConfigRevision or 0) and self:LootConfiguration()
@@ -142,9 +235,8 @@ function A:ReduceNativeReceipt(sender,p)
     -- Confirmed green utility loot is not council loot or persistent award
     -- history. Keep the idempotency receipt, without consuming active slots.
     if p.quality==2 and (p.reason=="Guild Bank" or p.reason=="Disenchant") then
-        s.nativeReceipts[p.token]={target=p.target,link=p.link,quantity=p.quantity,
-            source=p.source,slot=p.slot,quality=p.quality,reason=p.reason,note=p.note,revision=p.revision,at=p.at}
-        return true
+        self:StoreNativeReceipt(s,p)
+        return true,nil,false,{receiptOnly=true}
     end
     if #s.items>=40 or #s.trackedLoot>=80 then return false,"Active loot is full; native delivery recording is pending." end
     local entry={id=self:NextIdentity("tracked"),link=p.link,quality=p.quality,holder=p.target,
@@ -155,8 +247,7 @@ function A:ReduceNativeReceipt(sender,p)
     if not ok then return false,why end
     entry.deliveryMethod="masterloot_native"
     self:CopyDeliveryToItem(entry)
-    s.nativeReceipts[p.token]={target=p.target,link=p.link,quantity=p.quantity,item=entry.item,tracked=entry.id,
-        source=p.source,slot=p.slot,quality=p.quality,reason=p.reason,note=p.note,revision=p.revision,at=p.at}
+    self:StoreNativeReceipt(s,p,entry)
     return true
 end
 
@@ -187,7 +278,7 @@ function A:NativeRecordFailure(token,reason)
     if not result.needsReview then
         result.needsReview=true
         self.nativeLoot.recordErrors=(self.nativeLoot.recordErrors or 0)+1
-        self:Print("A native delivery completed but its history record needs review. Check Settings > Advanced > Diagnostics.")
+        self:Print("A native delivery completed but its history record needs review. Check Settings > Advanced > Help & Diagnostics.")
     end
     result.retryAt=self.Client:Uptime()+30
     self.lootRoutingStatus="Native delivery confirmed; history recording needs review"
@@ -216,6 +307,10 @@ function A:NativeLootState()
                     journal[source]=nil
                 end
             end
+            -- Empty buckets from completed sessions carry no evidence.
+            for old,rows in pairs(journal) do
+                if old~=history and type(rows)=="table" and not next(rows) then journal[old]=nil end
+            end
             for token,result in pairs(pending) do
                 if type(result)~="table" or type(result.data)~="table" or result.data.token~=token
                     or type(result.data.at)~="number" then pending[token]=nil
@@ -237,7 +332,7 @@ function A:FlushNativeReceipts()
     local native=self:NativeLootState()
     local now=self.Client:Uptime()
     for token,result in pairs(native.pending) do
-        if self.state.nativeReceipts and self.state.nativeReceipts[token] then native.pending[token]=nil
+        if self:NativeReceiptMatches(self.state,result.data) then native.pending[token]=nil
         elseif (not result.owner or result.owner==self.me) and self.Client:ServerTime()-result.data.at>43200 then
             if not result.expired then
                 result.expired=true
@@ -246,7 +341,7 @@ function A:FlushNativeReceipts()
         elseif (not result.owner or result.owner==self.me) and (not result.retryAt or now>=result.retryAt) then
             result.retryAt=now+5
             self:Act("corpseNativeReceipt",self.Copy(result.data))
-            if self.state.nativeReceipts and self.state.nativeReceipts[token] then native.pending[token]=nil end
+            if self:NativeReceiptMatches(self.state,result.data) then native.pending[token]=nil end
             return -- Recording is background work, independent of handovers.
         end
     end
@@ -362,6 +457,12 @@ function A:TickNativeLoot()
     local native=self:NativeLootState()
     native.retry=native.retry or {}
     self:FlushNativeReceipts()
+    -- An outstanding give still needs confirmation after the corpse closes.
+    -- Open corpses on ALL clients still classify native quest items, even
+    -- during manual selection, combat or non-master looting. Only idle
+    -- polling of a closed corpse is redundant.
+    if not native.active and not self.corpseOpen and not native.readyScan then return end
+    native.readyScan=nil
     local items=self:NativeCorpseContents()
     self:ConfirmNativeClear(items)
     if native.active then
@@ -459,8 +560,9 @@ function A:NativeLootEvent(event,...)
         end
         self.corpseOpen=true;native.lastCorpseAt=self.Client:Uptime();self.corpseScanSoon=true
     elseif event=="OPEN_MASTER_LOOT_LIST" then self:PauseNativeLootForManualSelection()
-    elseif event=="LOOT_READY" then self.corpseScanSoon=true
+    elseif event=="LOOT_READY" then native.readyScan=true;self.corpseScanSoon=true
     elseif event=="LOOT_CLOSED" then
+        native.readyScan=nil
         self:ConfirmNativeClear(self:NativeCorpseContents())
         self.corpseOpen=false
         local batch=native.batches and native.batches[native.generation]

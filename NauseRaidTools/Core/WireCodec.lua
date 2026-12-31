@@ -9,14 +9,21 @@ function A:CompressWire(source)
     while at<=size do
         local key=source:sub(at,at+2);local candidates=positions[key]
         local length,distance=0,0
-        if candidates then
+        local maximum=math.min(4095,size-at+1)
+        if candidates and maximum>=8 then
+            -- A shorter match cannot become a reference. Compare the first
+            -- eight bytes at native string speed, then extend in blocks.
+            local prefix=source:sub(at,at+7)
             for i=#candidates,1,-1 do
                 local before=candidates[i];local offset=at-before
                 if offset>4095 then break end
-                local n,maximum=0,math.min(4095,size-at+1)
-                while n<maximum and source:byte(before+n)==source:byte(at+n) do n=n+1 end
-                if n>=8 and n>length then length,distance=n,offset end
-                if length==maximum then break end
+                if source:sub(before,before+7)==prefix then
+                    local n=8
+                    while n+32<=maximum and source:sub(before+n,before+n+31)==source:sub(at+n,at+n+31) do n=n+32 end
+                    while n<maximum and source:byte(before+n)==source:byte(at+n) do n=n+1 end
+                    if n>length then length,distance=n,offset end
+                    if length==maximum then break end
+                end
             end
         end
         local count=length>=8 and length or 1

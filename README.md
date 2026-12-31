@@ -2,11 +2,11 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current official release: 1.0.10**, protocol 24. Update all raid members between raids; do not upgrade during an active session.
+**Current official release: 1.1.0**, protocol 25. Update all raid members between raids; do not upgrade during an active session.
 
 ## Download and install
 
-[Download v1.0.10](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-1.0.10-Announcements.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
+[Download v1.1.0](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-1.1.0.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
@@ -18,6 +18,15 @@ SoftRes includes raid loot catalogues for Barrow Deeps, Hyjal Summit and Onyxia�
 LC settings remain in NauseRaidToolsDB. SoftRes retains NauseSoftReserveDB and its data format. WoW does not automatically transfer the old companion's SavedVariables file; retain it if historical data needs a one-time manual transfer.
 
 ## Patch notes
+
+### 1.1.0 — Performance, stability and settings overhaul
+
+- Major performance overhaul across Loot Council and SoftRes: faster loot responses, voting and synchronisation, fewer redundant messages and background tasks, more responsive windows and lower memory usage during long raids.
+- Improved reload and disconnect recovery, delayed-message handling, ongoing-session catch-up and duplicate loot safeguards.
+- Reorganised Settings into eight categories, with clearer descriptions, a single role-aware Check Addons button and simpler test controls.
+- Added optional performance recording under Advanced > Help & Diagnostics. Disabled by default.
+- All 26 automated test suites passed, including simulated three-hour 20- and 40-player raids. Live Forever raid validation remains necessary.
+- Protocol 25: update all members together between raids.
 
 ### 1.0.10 — Raid stability and loot improvements
 
@@ -107,9 +116,12 @@ The [full patch notes](https://nauseraidtools.gg/patch-notes) and the changelog 
 | `/nrt history` | Loot history |
 | `/nrt tiergoals` | Tier Goals |
 | `/nrt version` | Version check |
+| `/nrt profile start` | Start optional performance recording |
+| `/nrt profile stop` | Stop performance recording |
+| `/nrt diag` | Diagnostics |
 | `/nrt help` | Command help |
 
-Session actions use buttons in their windows. Tests, resynchronisation and diagnostics are in Settings > Advanced. Recovery is in Session settings or SoftRes setup. Leaders open the assignment editor from My Assignments > Assignments or Settings > Raid Tools > Assignments.
+Session actions use buttons in their windows. Tests and diagnostics are in Settings > Advanced; Recovery & Sync is in Session settings or SoftRes setup. Check Addons is under Session > Before the Raid. Leaders open the assignment editor from My Assignments > Assignments or Settings > Raid Tools > Assignments.
 
 Old aliases and slash action subcommands have been removed. SoftRes reservation chat messages remain `!sr`, `!mysr` and `!removesr`. Item names, links and IDs are supported; repeat items or use `x2`. SR/MS uses `/roll 100`; OS uses `/roll 99`.
 
@@ -129,7 +141,7 @@ Group changes, native trade evidence and full-raid load still require in-game te
 
 ## Development
 
-The source snapshot in this repository is the official v1.0.10 release. The `dist` directory contains the official release and historical packaged builds, including their addon Lua source and changelogs.
+The source snapshot in this repository is the official v1.1.0 release. The `dist` directory contains the official release and historical packaged builds, including their addon Lua source and changelogs.
 
 ```text
 python -m pip install -r qa/requirements.txt

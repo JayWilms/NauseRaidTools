@@ -256,7 +256,7 @@ function A:RenderLootWindows()
     panel.summary:SetText((self.demo and (self:TestLabel().." | ") or "").."Needs attention: "..attention..
         " | Tracked: "..#rows..(completedAssignments>0 and (" | "..completedAssignments.." automatic deliveries in History") or "")..
         capacity.." | "..(s.archivedCount or 0).." archived"..(self.archiveBlockedReason and " | Archive needs review" or ""))
-    if self.demo then panel.empty:SetText("No simulated loot.\nRun Settings > Advanced > Loot Council Test to prepare a fresh Forever loot set.") end
+    if self.demo then panel.empty:SetText("No simulated loot.\nRun Settings > Advanced > Test Modes > Loot Council Test to prepare a fresh Forever loot set.") end
     for i,row in ipairs(panel.rows) do
         local work=rows[i]
         local entry=work and work.entry
