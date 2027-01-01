@@ -7,12 +7,16 @@ end
 local function stringValue(v,limit)
     return type(v)=="string" and #v>0 and #v<=limit and not v:find("%c")
 end
+local function presentation(v)
+    return (v.winnerClass==nil or (type(v.winnerClass)=="string" and #v.winnerClass<=16 and v.winnerClass:match("^[A-Z]+$")~=nil))
+        and (v.responseColor==nil or (type(v.responseColor)=="string" and v.responseColor:match("^%x%x%x%x%x%x$")~=nil))
+end
 local function snapshot(v)
     if type(v)~="table" or not stringValue(v.winner,100) or not integer(v.time,0,100000000000) then return false end
     for _,field in ipairs({"responseLabel","awardReason","awardNote","master","timeSource"}) do
         if v[field]~=nil and (type(v[field])~="string" or #v[field]>1024 or v[field]:find("%c")) then return false end
     end
-    return (v.response==nil or integer(v.response,1,20)) and (v.votes==nil or integer(v.votes,0,40))
+    return presentation(v) and (v.response==nil or integer(v.response,1,20)) and (v.votes==nil or integer(v.votes,0,40))
 end
 
 -- Bound nested audits before copying any peer-provided record into saved data.
@@ -28,7 +32,7 @@ function A:ValidHistorySyncRecord(r)
         if type(r.corrections)~="table" or #r.corrections>10 then return false end
         for _,c in ipairs(r.corrections) do
             if type(c)~="table" or not stringValue(c.from,100) or not stringValue(c.to,100) or not stringValue(c.by,100)
-                or not stringValue(c.reason,160) or not integer(c.revision,2,11) or not integer(c.time,0,100000000000) then return false end
+                or not stringValue(c.reason,160) or not integer(c.revision,2,11) or not integer(c.time,0,100000000000) or not presentation(c) then return false end
         end
     end
     if r.delivery~=nil then

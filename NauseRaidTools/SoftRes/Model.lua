@@ -1,9 +1,38 @@
 local _, namespace = ...
 local S = namespace.SoftRes or namespace
 S.version = (NauseRaidTools and NauseRaidTools.version) or "bundled"
-S.maxPlayers, S.maxReserves = 40, 6
+S.maxPlayers, S.maxReserves, S.maxHardReserves = 40, 6, 40
 local function integer(n, lo, hi) return type(n)=="number" and n==math.floor(n) and n>=lo and n<=hi end
 S.Integer = integer
+function S:HardReserveTarget(session, id)
+    return id and session and session.hardReserves and session.hardReserves[id]
+end
+function S:ValidHardReserves(session)
+    local map=session.hardReserves
+    if map==nil then return true end
+    if type(map)~="table" then return false end
+    local count=0
+    for id,name in pairs(map) do
+        count=count+1
+        if count>self.maxHardReserves or not integer(id,1,2147483647) or type(name)~="string" or #name<1 or #name>100 or name:find("[%c|]") then return false end
+    end
+    return true
+end
+function S:HardReserveIDs(session)
+    local ids={}
+    for id in pairs(session and session.hardReserves or {}) do ids[#ids+1]=id end
+    table.sort(ids)
+    return ids
+end
+function S:CheckSoftReserveItems(session, items)
+    for _,id in ipairs(items) do
+        if self:HardReserveTarget(session,id) then return false,"Item "..id.." is hard reserved and cannot be soft reserved." end
+    end
+    return true
+end
+function S:AwardResultText(award)
+    return award.tier=="HR" and "Hard Reserve" or (award.tier.." "..award.roll)
+end
 function S:ReservationLimit(session, player)
     local policy = session.roleBonuses
     local role = policy and policy.players[player]
@@ -15,6 +44,8 @@ function S:ReservationSummary(session)
     local policy = session.roleBonuses
     if policy and policy.TANK then text = text .. " | Selected tanks: " .. (session.limit + policy.TANK) end
     if policy and policy.HEALER then text = text .. " | Selected healers: " .. (session.limit + policy.HEALER) end
+    local hr=#self:HardReserveIDs(session)
+    if hr>0 then text=text.." | "..hr.." hard reserved" end
     return text
 end
 function S:ValidRoleBonuses(session)
@@ -59,6 +90,7 @@ function S:Reserve(session, player, items, source)
     if session.locked then return false,"Reservations are locked." end
     local clean,why=self:Items(items,self:ReservationLimit(session,player),session.itemCap)
     if not clean then return false,why end
+    local allowed,reason=self:CheckSoftReserveItems(session,clean);if not allowed then return false,reason end
     if not session.reserves[player] then
         local n=0;for _ in pairs(session.reserves) do n=n+1 end
         if n>=self.maxPlayers then return false,"Raid reservation capacity reached." end
@@ -72,6 +104,7 @@ function S:StartRound(session,item,roster)
     if not session.locked then return false,"Lock reservations before rolling." end
     if session.round then return false,"Finish or cancel the current item first." end
     if not integer(item,1,2147483647) then return false,"Invalid item ID." end
+    if self:HardReserveTarget(session,item) then return false,"This item is hard reserved. Collect its physical copy to award it directly." end
     local pool={}
     for name in pairs(roster) do
         local count=0;for _,id in ipairs(session.reserves[name] or {}) do if id==item then count=count+1 end end

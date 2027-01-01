@@ -68,7 +68,7 @@ function S:ShowAwardQueue(id)
         for i,choice in ipairs({{"Pending","pending"},{"Delivered","delivered"},{"All","all"}}) do
             local value=choice[2];f.filters[i]=button(choice[1],20+(i-1)*145,-120,135,function() return S:SelectAwardFilter(value) end);f.filters[i].filter=value
         end
-        local xs,ws={42,282,437,509,659},{230,145,62,140,120}
+        local xs,ws={42,282,437,539,659},{230,145,92,110,120}
         f.columnHeaders={}
         for i,text in ipairs({"Item","Winner","Result","Holder","Status"}) do local header=label(f,20+xs[i],-160,ws[i],true);header:SetText(text);f.columnHeaders[i]=header end
         f.scroll=self:CreateUIFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate");f.scroll:SetPoint("TOPLEFT",20,-184);f.scroll:SetSize(788,260)
@@ -102,7 +102,7 @@ function S:ShowAwardQueue(id)
         f.reason=S:CreateUIFrame("EditBox",nil,f,"InputBoxTemplate");f.reason:SetSize(390,24);f.reason:SetPoint("TOPLEFT",230,-666);f.reason:SetAutoFocus(false);f.reason:SetMaxLetters(160)
         local correct=button("Correct Winner",20,-708,195,function() return amend("correct") end)
         local cancel=button("Cancel Award",225,-708,195,function() return amend("cancel") end)
-        f.correctionControls={f.target,f.reason,correctionHelp,correct,cancel}
+        f.correctionControls={f.target,f.reason,correctionHelp,correct,cancel};f.correctionHelp=correctionHelp;f.correctWinner=correct
         for _,control in ipairs(f.correctionControls) do control:Hide() end
         local elapsed=0
         f:SetScript("OnUpdate",function(_,dt)
@@ -134,7 +134,7 @@ function S:RenderAwardQueue()
         local award=rows[first+i-1];row:SetShown(award~=nil);row.award=award and award.id
         row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-(first+i-2)*42)
         if award then
-            row.item:SetText(self:AwardItemText(award));row.winner:SetText(self:PlayerText(award.winner));row.result:SetText(award.tier.." "..award.roll);row.holder:SetText(self:PlayerText(award.holder))
+            row.item:SetText(self:AwardItemText(award));row.winner:SetText(self:PlayerText(award.winner));row.result:SetText(self:AwardResultText(award));row.holder:SetText(self:PlayerText(award.holder))
             row.status:SetText(award.status=="pending" and "Awaiting delivery" or award.status=="delivered" and "Delivered" or "Cancelled")
             self:SetTextRole(row.status,award.status=="pending" and "attention" or award.status=="delivered" and "ready" or "muted")
             A:StyleLootCard(row,award.id==self.selectedAward)
@@ -148,7 +148,7 @@ function S:RenderAwardQueue()
     f.detailIcon:SetShown(award~=nil)
     if award then local ok,icon=A.Client:Call("C_Item.GetItemIconByID",award.item);f.detailIcon:SetTexture(ok and icon or "Interface/Icons/INV_Misc_QuestionMark") end
     f.detailName:SetText(award and self:AwardItemText(award) or "Select an Award")
-    f.detail:SetText(award and ("Winner: "..self:PlayerText(award.winner).." · "..award.tier.." "..award.roll.." · "..self:AwardStatusText(award.status).."\nHolder: "..self:PlayerText(award.holder)) or "Choose an item above to review its delivery.")
+    f.detail:SetText(award and ("Winner: "..self:PlayerText(award.winner).." · "..self:AwardResultText(award).." · "..self:AwardStatusText(award.status).."\nHolder: "..self:PlayerText(award.holder)) or "Choose an item above to review its delivery.")
     local canTrade=owned and award.guid and award.winner~=A.me and not A.Client:Combat()
     local claim=pendingAward and not award.holder
     f.primary:SetText(not award and "Select an Award" or not pendingAward and (award.status=="delivered" and "Delivered" or "Cancelled") or claim and "I Hold This Copy" or canTrade and (A:TradePartner()==award.winner and "Offer Exact Copy" or "Open Trade") or owned and award.winner==A.me and "Already Held" or owned and A.Client:Combat() and "Unavailable in Combat" or owned and "Copy Not Identified" or "Waiting for Holder")
@@ -158,6 +158,9 @@ function S:RenderAwardQueue()
     f.correctionToggle:SetEnabled(pendingAward and host and true or false)
     if not pendingAward or not host then f.correctionsOpen=nil end
     for _,control in ipairs(f.correctionControls) do control:SetShown(f.correctionsOpen and true or false) end
+    local hr=award and award.tier=="HR"
+    f.target:SetEnabled(not hr);f.correctWinner:SetEnabled(not hr)
+    f.correctionHelp:SetText(hr and "Hard Reserve: recipient fixed for this run. Enter a reason to cancel." or "Winner correction: player name on the left, required reason on the right.")
     if self.LayoutManagerWindow then self:LayoutManagerWindow(f) end
 end
 local render=S.Render

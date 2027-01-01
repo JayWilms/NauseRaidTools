@@ -1,4 +1,4 @@
-Nause Raid Tools v1.1.1
+Nause Raid Tools v1.1.3
 World of Warcraft: Forever (1.60.1)
 
 Built by the Nause guild for our own raids. Nause Raid Tools brings Loot
@@ -28,7 +28,22 @@ CURRENT RELEASE
 - Updated rounded metallic UI, simultaneous automatic award routes, quest/key
   collection without tracking, clickable announcements and distribution prompt.
 - Consistent Loot Council item quality colours and late item-data refresh.
-- All raid members should use v1.1.1 (protocol 25). Update between raids,
+- Tier tokens compare the corresponding currently equipped armour slot.
+- Hover over Votes to see council voters when names are revealed. Existing
+  setups can enable Settings > Council > Voting Rules > Show Voter Names.
+- Loot History retains class and response colours for new awards. Older
+  winners use reliable available class information where possible.
+- Shared rounded title bars fit window corners and join the body cleanly.
+- SoftRes setup includes Hard Reserves: choose an item and raid member.
+  Every copy remains reserved for the entire session. Fresh collected copies
+  are awarded directly after reservations lock, without spending a soft reserve.
+  If a recipient leaves, their copies wait rather than entering rolls.
+  Existing timed copies without fresh pickup evidence require explicit review.
+- Hard reserves are visible in the reservation browser and item tooltips.
+  Delivery and trade confirmation use the existing SoftRes workflow.
+- All SoftRes addon users must update together; players without the addon can
+  still use the existing chat reservation and roll workflow.
+- All raid members should use v1.1.3 (protocol 25). Update between raids,
   not during an active session. Existing SavedVariables are retained.
 
 Manual Master Loot pauses automatic corpse routing until the loot window closes.

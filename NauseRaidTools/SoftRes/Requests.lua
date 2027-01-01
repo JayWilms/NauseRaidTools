@@ -1,7 +1,7 @@
 local _, namespace = ...
 local S = namespace.SoftRes or namespace
 local A=S.base
-local KIND="nrt-sr-experiment-6"
+local KIND="nrt-sr-experiment-7"
 local reserve=S.Reserve
 function S:Reserve(s,player,items,source)
     local ok,why=reserve(self,s,player,items,source)

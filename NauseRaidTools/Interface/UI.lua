@@ -14,14 +14,82 @@ local function roundTexture(frame,group,file,layer,sublevel)
     frame.nrtRoundRegions[t]=true
     return t
 end
-local function roundTint(group,r,g,b,a)
-    for _,t in ipairs(group) do t:SetVertexColor(r,g,b,a or 1) end
+-- The header shares the panel silhouette rather than covering it with an
+-- inset square. Only the two top corner fills change colour.
+local headerR,headerG,headerB=.10,.105,.125
+local dividerR,dividerG,dividerB=.19,.20,.22
+local function roundTint(style,group,r,g,b,a)
+    for _,t in ipairs(group) do
+        if group==style.fill and style.headerHeight and (t.corner=="TOPLEFT" or t.corner=="TOPRIGHT") then
+            t:SetVertexColor(headerR,headerG,headerB,1)
+        elseif group==style.border and style.joinedBottom and t.side=="BOTTOM" then
+            t:SetVertexColor(dividerR,dividerG,dividerB,1)
+        else
+            t:SetVertexColor(r,g,b,a or 1)
+        end
+    end
 end
 local function roundVisibility(frame,shown)
     local style=frame.nrtRoundStyle
     if not style then return end
     for _,group in ipairs({style.fill,style.border}) do
-        for _,t in ipairs(group) do t:SetShown(shown) end
+        for _,t in ipairs(group) do
+            local bottom=t.corner=="BOTTOMLEFT" or t.corner=="BOTTOMRIGHT"
+            t:SetShown(shown and not (style.joinedBottom and bottom))
+        end
+    end
+    for _,t in ipairs(style.header or {}) do t:SetShown(shown) end
+end
+local function layoutRoundedPanel(frame)
+    local style=frame.nrtRoundStyle
+    local radius=style.radius
+    local bottomRadius=style.joinedBottom and 0 or radius
+    for _,group in ipairs({style.fill,style.border}) do
+        for _,t in ipairs(group) do
+            t:ClearAllPoints()
+            if t.corner then
+                t:SetTexture(metalPath..(group==style.fill and "RoundFill" or "RoundBorder")..radius..".tga")
+                t:SetSize(radius,radius);t:SetPoint(t.corner,frame,t.corner,0,0)
+            elseif t.side=="LEFT" or t.side=="RIGHT" then
+                t:SetPoint("TOP"..t.side,frame,"TOP"..t.side,0,-radius)
+                t:SetPoint("BOTTOM"..t.side,frame,"BOTTOM"..t.side,0,bottomRadius)
+                t:SetWidth(group==style.fill and radius or 1)
+            else
+                local inset=t.side=="BOTTOM" and style.joinedBottom and 1 or radius
+                t:SetPoint(t.side.."LEFT",frame,t.side.."LEFT",inset,0)
+                t:SetPoint(t.side.."RIGHT",frame,t.side.."RIGHT",-inset,0);t:SetHeight(1)
+            end
+        end
+    end
+end
+local function installPanelHeader(frame,height)
+    local style=frame.nrtRoundStyle
+    if not style.header then
+        style.header={}
+        for _,part in ipairs({"CENTER","LEFT","RIGHT","DIVIDER"}) do
+            local t=roundTexture(frame,style.header,white,"BACKGROUND",0)
+            t.part=part
+            if part=="DIVIDER" then t:SetVertexColor(dividerR,dividerG,dividerB,1)
+            else t:SetVertexColor(headerR,headerG,headerB,1) end
+        end
+    end
+    if style.headerHeight==height and style.headerRadius==style.radius then return end
+    local radius=style.radius
+    style.headerHeight,style.headerRadius=height,radius
+    for _,t in ipairs(style.header) do
+        t:ClearAllPoints()
+        if t.part=="CENTER" then
+            t:SetPoint("TOPLEFT",frame,"TOPLEFT",radius,0)
+            t:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-radius,0)
+            t:SetHeight(height)
+        elseif t.part=="DIVIDER" then
+            t:SetPoint("TOPLEFT",frame,"TOPLEFT",1,-height)
+            t:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-1,-height)
+            t:SetHeight(1)
+        else
+            t:SetPoint("TOP"..t.part,frame,"TOP"..t.part,0,-radius)
+            t:SetWidth(radius);t:SetHeight(height-radius)
+        end
     end
 end
 local function installRoundedPanel(frame,radius)
@@ -46,28 +114,13 @@ local function installRoundedPanel(frame,radius)
                 t.corner=corner[1];t:SetTexCoord(corner[2],corner[3],corner[4],corner[5])
             end
         end
-        hooksecurefunc(frame,"SetBackdropColor",function(_,r,g,b,a) roundTint(style.fill,r,g,b,a) end)
-        hooksecurefunc(frame,"SetBackdropBorderColor",function(_,r,g,b,a) roundTint(style.border,r,g,b,a) end)
+        hooksecurefunc(frame,"SetBackdropColor",function(_,r,g,b,a) roundTint(style,style.fill,r,g,b,a) end)
+        hooksecurefunc(frame,"SetBackdropBorderColor",function(_,r,g,b,a) roundTint(style,style.border,r,g,b,a) end)
         hooksecurefunc(frame,"SetBackdrop",function(_,info) roundVisibility(frame,info~=nil) end)
     end
     if style.radius~=radius then
         style.radius=radius
-        for _,group in ipairs({style.fill,style.border}) do
-            for _,t in ipairs(group) do
-                t:ClearAllPoints()
-                if t.corner then
-                    t:SetTexture(metalPath..(group==style.fill and "RoundFill" or "RoundBorder")..radius..".tga")
-                    t:SetSize(radius,radius);t:SetPoint(t.corner,frame,t.corner,0,0)
-                elseif t.side=="LEFT" or t.side=="RIGHT" then
-                    t:SetPoint("TOP"..t.side,frame,"TOP"..t.side,0,-radius)
-                    t:SetPoint("BOTTOM"..t.side,frame,"BOTTOM"..t.side,0,radius)
-                    t:SetWidth(group==style.fill and radius or 1)
-                else
-                    t:SetPoint(t.side.."LEFT",frame,t.side.."LEFT",radius,0)
-                    t:SetPoint(t.side.."RIGHT",frame,t.side.."RIGHT",-radius,0);t:SetHeight(1)
-                end
-            end
-        end
+        layoutRoundedPanel(frame)
     end
     frame:SetBackdrop({bgFile=white,insets={left=radius,right=radius,top=0,bottom=0}})
     roundVisibility(frame,true)
@@ -80,15 +133,23 @@ function A:StylePanel(frame, headerHeight)
     local isButton=kind=="Button"
     local radius=window and 5 or 3
     installRoundedPanel(frame,radius)
+    if headerHeight then installPanelHeader(frame,headerHeight)
+    elseif frame.nrtRoundStyle.headerHeight then installPanelHeader(frame,frame.nrtRoundStyle.headerHeight) end
     frame:SetBackdropColor(0.055,0.06,0.07,1)
     if window then frame:SetBackdropBorderColor(.35,.32,.27,1)
     elseif isButton then frame:SetBackdropBorderColor(.46,.45,.44,1)
     else frame:SetBackdropBorderColor(.26,.28,.31,1) end
-    if headerHeight then
-        local band=frame.headerBand or frame:CreateTexture(nil,"BACKGROUND")
-        band:ClearAllPoints();band:SetPoint("TOPLEFT",radius,-1);band:SetPoint("TOPRIGHT",-radius,-1);band:SetHeight(headerHeight-2)
-        band:SetColorTexture(.10,.105,.125,1);frame.headerBand=band
-    end
+end
+
+-- A full window's interactive title bar joins the side outline of the body.
+-- A collapsed title bar stands alone and restores its bottom corner rounding.
+function A:SetJoinedWindowHeader(frame,joined)
+    local style=frame.nrtRoundStyle
+    if not style or style.joinedBottom==joined then return end
+    style.joinedBottom=joined
+    layoutRoundedPanel(frame)
+    roundVisibility(frame,frame:GetBackdrop()~=nil)
+    frame:SetBackdropBorderColor(.35,.32,.27,1)
 end
 
 -- Use the same quiet, rounded single outline as other action buttons.
@@ -335,6 +396,7 @@ function A:InstallManualLootLinkHooks()
     if type(hooksecurefunc)~="function" then return end
     local installed=self.manualLootLinkHooks or {};self.manualLootLinkHooks=installed
     local function capture(link)
+        if A.SoftRes and A.SoftRes.CaptureSetupHardReserveLink and A.SoftRes:CaptureSetupHardReserveLink(link) then return true end
         if A.CaptureLootExceptionLink and A:CaptureLootExceptionLink(link) then return end
         if not A:CaptureHistoryLink(link) then A:CaptureManualLootLink(link) end
     end
@@ -350,8 +412,8 @@ function A:InstallManualLootLinkHooks()
             if type(IsModifiedClick)=="function" then modified=IsModifiedClick("CHATLINK")==true
             elseif type(IsShiftKeyDown)=="function" then modified=IsShiftKeyDown()==true end
             if modified then
-                capture(link)
-                if location and type(location.GetBagAndSlot)=="function" then
+                local capturedHR=capture(link)
+                if not capturedHR and location and type(location.GetBagAndSlot)=="function" then
                     local ok,bag,slot=pcall(location.GetBagAndSlot,location)
                     if ok then A:CaptureManualBagSlot(bag,slot) end
                 end
@@ -516,7 +578,8 @@ local function window(name, title, w, h, transient, escapeCloses)
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", function(frame) A:BeginWindowMove(frame) end)
     f:SetScript("OnDragStop",function(frame) A:FinishWindowMove(frame,name) end)
-    A:StylePanel(f,34)
+    f.nrtMetalWindow=true
+    A:StylePanel(f,name=="NauseRaidToolsLauncher" and 34 or nil)
     f.title = text(f, title, 14, 18, -18, w - 60)
     A:LayoutTitleText(f.title,18,w-60,34)
     local close = button(f,"Ã—",0,0,22,function() f:Hide() end)
@@ -1511,6 +1574,7 @@ function A:ShowHistory(player,guildBank)
     self.historyFilter,self.historyGuildBank = player,guildBank
     local lines = {}
     local records=self:FilterHistoryRecords(player,self.historySearch,guildBank)
+    local winnerClasses=self:HistoryWinnerClasses(records)
     self:RenderHistoryDeletion(records,tostring(player)..":"..tostring(guildBank)..":"..tostring(self.historySearch or ""))
     for i, h in ipairs(records) do
         local row=self.ui.historyRows[i]
@@ -1530,7 +1594,7 @@ function A:ShowHistory(player,guildBank)
             row:SetScript("OnClick",function(r) A:ClickHistoryRecord(r.record) end)
             self.ui.historyRows[i]=row
         end
-        local values={self:PlayerLabel(h.winner),date("%d/%m/%Y",h.time or 0),date("%H:%M:%S",h.time or 0),h.item or "Unknown item",h.responseLabel or self.responses[h.response] or "Unknown"}
+        local values={self:HistoryWinnerText(h,winnerClasses),date("%d/%m/%Y",h.time or 0),date("%H:%M:%S",h.time or 0),h.item or "Unknown item",self:HistoryResponseText(h)}
         row.icon:SetTexture(self:ItemIcon({link=h.item}))
         self:PaintLootItemName(row.cells[1],{link=h.item,quality=h.quality})
         for j,source in ipairs({4,1,5,2,3}) do if j~=1 then row.cells[j]:SetText(values[source]) end end

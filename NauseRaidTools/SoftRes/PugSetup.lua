@@ -41,7 +41,7 @@ function S:New(owner,id,limit)
     local s,why=new(self,owner,id,limit)
     if s and self.pendingInstances then s.selectedInstances=A.Copy(self.pendingInstances) end
     if s and self.pendingRoleBonuses then s.roleBonuses=A.Copy(self.pendingRoleBonuses) end
-    if s then s.itemCap=self.pendingItemCap end
+    if s then s.itemCap=self.pendingItemCap; s.hardReserves=self.pendingHardReserves and A.Copy(self.pendingHardReserves) end
     return s,why
 end
 local valid=S.ValidSnapshot
@@ -85,6 +85,8 @@ local setupListWidth = 536
 local setupTop = 48
 local setupGap = 12
 local reservePanelHeight = 178
+local hrPanelHeight = 148
+local hrRowHeight = 26
 local setupFooterSpace = 56
 local reviewRowHeight = 30
 local reviewPanelHeight = 302
@@ -250,6 +252,81 @@ function S:ValidateSetupInstances()
     return self:SetupSelectedInstances()
 end
 
+function S:ValidateSetupHardReserves(selected)
+    local map=self.setupHardReserves or {}
+    if not self:ValidHardReserves({hardReserves=map}) then return nil,"Invalid hard reserve list." end
+    for _,id in ipairs(self:HardReserveIDs({hardReserves=map})) do
+        local target=map[id]
+        if not A.roster[target] then return nil,"Hard reserve recipient left the raid: "..self:DisplayPlayerName(target) end
+        if not self:ScopeAllows({id="hard-reserve-setup",selectedInstances=selected},id) then return nil,"Hard reserve item "..id.." is not in the selected raid content." end
+    end
+    return A.Copy(map)
+end
+function S:CaptureSetupHardReserveLink(link)
+    local f=self.setup
+    if not f or not f:IsShown() or f.reviewRole or not f.hrItem or not f.hrItem:HasFocus() then return false end
+    local valid=A:EquipmentLink(link)
+    if not valid then return false end
+    f.hrItem:SetText(valid)
+    return true
+end
+function S:OpenHardReserveRecipientMenu()
+    local f=self.setup;local names,choices={},{}
+    for name in pairs(A.roster or {}) do names[#names+1]=name end
+    table.sort(names)
+    for _,name in ipairs(names) do choices[#choices+1]={self:DisplayPlayerName(name),name} end
+    if #choices==0 then return false,"No raid members are available." end
+    self:SelectMenu(f.hrTarget,choices,function(name)
+        f.hrRecipient=name;f.hrTarget:SetText(self:DisplayPlayerName(name))
+    end)
+    return true
+end
+function S:AddSetupHardReserve()
+    local f=self.setup
+    local input=f.hrItem:GetText():match("^%s*(.-)%s*$")
+    local link=A:EquipmentLink(input)
+    local id=tonumber(input:match("^%d+$") or (link and link:match("item:(%d+)")))
+    if not self.Integer(id,1,2147483647) then return false,"Paste an item link or enter its item ID." end
+    local selected=self:SetupSelectedInstances()
+    if not next(selected) or not self:ScopeAllows({id="hard-reserve-setup",selectedInstances=selected},id) then return false,"Select the raid containing this item first." end
+    local target=f.hrRecipient
+    if not target or not A.roster[target] then return false,"Choose a current raid member." end
+    self.setupHardReserves=self.setupHardReserves or {}
+    if self.setupHardReserves[id] then return false,"This item already has a hard reserve. Remove it first to change the recipient." end
+    if #self:HardReserveIDs({hardReserves=self.setupHardReserves})>=self.maxHardReserves then return false,"Hard reserve limit reached." end
+    self.setupHardReserves[id]=target;f.hrItem:SetText("");f.hrItem:ClearFocus()
+    self:RenderSetupHardReserves()
+    return true
+end
+function S:RenderSetupHardReserves()
+    local f=self.setup
+    if not f or not f.hrPanel then return end
+    local map=self.setupHardReserves or {}
+    local ids=self:HardReserveIDs({hardReserves=map})
+    f.hrTitle:SetText("Hard Reserves ("..#ids..")")
+    f.hrEmpty:SetShown(#ids==0)
+    for i,id in ipairs(ids) do
+        local row=f.hrRows[i]
+        if not row then
+            row=self:CreateUIFrame("Frame",nil,f.hrContent)
+            row:SetSize(setupListWidth,hrRowHeight)
+            row:SetPoint("TOPLEFT",0,-(i-1)*hrRowHeight)
+            row.item=self:UILabel(row,"",0,-5,274)
+            row.item:SetWordWrap(false);row.item:SetMaxLines(1)
+            row.target=self:UILabel(row,"",280,-5,166)
+            row.target:SetWordWrap(false);row.target:SetMaxLines(1)
+            row.remove=self:UIButton(row,"Remove",450,0,86,function()
+                if row.itemID then self.setupHardReserves[row.itemID]=nil;self:RenderSetupHardReserves() end
+                return true
+            end)
+            f.hrRows[i]=row
+        end
+        row.itemID=id;row.item:SetText(self:ReservationItemText(id))
+        row.target:SetText(self:PlayerText(map[id]));row:Show()
+    end
+    for i=#ids+1,#f.hrRows do f.hrRows[i]:Hide() end
+    self:UpdateListScroll(f.hrScroll,f.hrContent,#ids,hrRowHeight,f.hrScroll:GetVerticalScroll())
+end
 local choose=S.ChooseRun
 function S:ConfirmPugSetup()
     local ok,why=self:CanChooseRun();if not ok then return false,why end
@@ -257,16 +334,21 @@ function S:ConfirmPugSetup()
     if not selected then return false, message end
     local limit=tonumber(self.setup.limit:GetText())
     if not self.Integer(limit,1,6) then return false,"Choose 1–6 shared reserves per player." end
+    local hard,problem=self:ValidateSetupHardReserves(selected)
+    if not hard then return false,problem end
+    self.pendingHardReserves=hard
     self.pendingInstances=selected
     self.pendingRoleBonuses = self:SetupRoleBonuses(limit)
     self.pendingItemCap = self.setup.itemCap
     local worked,started,message=pcall(choose,self,"SoftRes Run",limit)
+    self.pendingHardReserves=nil
     self.pendingInstances=nil
     self.pendingRoleBonuses=nil
     self.pendingItemCap=nil
     if not worked then self:Print("SoftRes setup could not complete; inspect the active session before retrying.");return false end
     if not started then return false,message end
     self.popupSessions=self.popupSessions or {};self.popupSessions[self.session.id]=true
+    if next(hard) then self:AnnounceSession() end
     self.setup:Hide();self:Print("SoftRes Run started. "..limit.." shared reserves per player across "..#self.setupRows.." selected instances.")
     return true
 end
@@ -383,11 +465,13 @@ function S:RenderPugSetup()
     f.raidScroll:SetHeight(visibleHeight)
     f.raidPanel:SetHeight(70 + visibleHeight)
     self:UpdateListScroll(f.raidScroll, f.raidContent, #setupRows, setupRowHeight, f.raidScroll:GetVerticalScroll())
-    f.normalHeight = setupTop + f.raidPanel:GetHeight() + setupGap + reservePanelHeight + setupFooterSpace
+    f.normalHeight = setupTop + f.raidPanel:GetHeight() + setupGap + reservePanelHeight + setupGap + hrPanelHeight + setupFooterSpace
     local reviewing = f.reviewRole ~= nil
     f:SetHeight(reviewing and setupTop + reviewPanelHeight + 16 or f.normalHeight)
     f.raidPanel:SetShown(not reviewing)
     f.reservePanel:SetShown(not reviewing)
+    f.hrPanel:SetShown(not reviewing)
+    if not reviewing then self:RenderSetupHardReserves() end
     f.footer:SetShown(not reviewing)
     self:RenderSetupBonusReview()
 end
@@ -455,6 +539,25 @@ function S:ShowPugSetup(limit)
         end
         f.limit:SetScript("OnTextChanged", function() self:RenderSetupRoleBonuses() end)
 
+        local hard=setupPanel(f,hrPanelHeight);f.hrPanel=hard
+        hard:SetPoint("TOPLEFT",reserves,"BOTTOMLEFT",0,-setupGap)
+        f.hrTitle=self:UILabel(hard,"Hard Reserves (0)",12,-12,300,true)
+        local note=self:UILabel(hard,"Shift-click an item or enter its ID. Every copy goes to the chosen recipient.",12,-35,556)
+        self:SetTextRole(note,"muted")
+        f.hrItem=self:CreateUIFrame("EditBox",nil,hard,"InputBoxTemplate")
+        f.hrItem:SetSize(236,26);f.hrItem:SetPoint("TOPLEFT",18,-56)
+        f.hrItem:SetAutoFocus(false);f.hrItem:SetMaxLetters(500)
+        f.hrItem:SetScript("OnEnterPressed",function(box) box:ClearFocus() end)
+        f.hrItem:SetScript("OnEditFocusGained",function() if A.InstallManualLootLinkHooks then A:InstallManualLootLinkHooks() end end)
+        f.hrItem:SetScript("OnEscapePressed",function(box) box:ClearFocus() end)
+        if f.hrItem.Instructions then f.hrItem.Instructions:SetText("Item link or ID") end
+        f.hrTarget=self:UIDropdownButton(hard,"Choose recipient",262,-56,218,function() return self:OpenHardReserveRecipientMenu() end)
+        self:UIButton(hard,"Add",490,-56,78,function() return self:AddSetupHardReserve() end)
+        f.hrScroll=A:CreateScrollFrame(hard);f.hrScroll:SetPoint("TOPLEFT",12,-88);f.hrScroll:SetSize(setupListWidth,52)
+        f.hrContent=self:CreateUIFrame("Frame",nil,f.hrScroll);f.hrContent:SetSize(setupListWidth,52)
+        f.hrScroll:SetScrollChild(f.hrContent);f.hrRows={}
+        f.hrEmpty=self:UILabel(hard,"No hard reserves set",12,-100,536);self:SetTextRole(f.hrEmpty,"muted")
+
         local footer = self:CreateUIFrame("Frame", nil, f)
         f.footer = footer
         footer:SetPoint("BOTTOMLEFT", 20, 16)
@@ -474,6 +577,9 @@ function S:ShowPugSetup(limit)
     self.setup.itemCap = nil
     self.setup.itemCapButton:SetText("Use Player's Total")
     self.setup.resume:SetShown(not self.testSetup)
+    self.setupHardReserves={}
+    self.setup.hrRecipient=nil;self.setup.hrTarget:SetText("Choose recipient")
+    self.setup.hrItem:SetText("");self.setup.hrScroll:SetVerticalScroll(0)
     self.setupRows = {false}
     self.setupRoleOverrides = {}
     for _, control in pairs(self.setup.bonus) do

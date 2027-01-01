@@ -82,6 +82,7 @@ function S:EditBrowserPick(id,index)
     local session=self.session
     if not session or session.locked then return false,"Reservations are locked or no run is active." end
     if self.browserSession~=session.id then self:ResetBrowserDraft() end
+    if not index and self:HardReserveTarget(session,id) then return false,"This item is hard reserved." end
     if index then table.remove(self.browserDraft,index)
     elseif #self.browserDraft>=self:ReservationLimit(session,A.me) then return false,"All reservation slots are filled. Remove a pick first."
     else
@@ -136,13 +137,18 @@ function S:BrowserViewRows(counts)
     local mode=self.browserMode or "all";local f=self.browser;local rows,seen={},{};local favourites=self:BrowserFavourites()
     for _,entry in ipairs(self:BrowserResults(self.browserInstance,self.browserBoss,"")) do
         local count=counts[entry.id];local mine=count and count.players[A.me] or 0
-        if (mode~="mine" and mode~="reserved" and mode~="favourites") or (mode=="mine" and mine>0) or (mode=="reserved" and count and count.total>0) or (mode=="favourites" and favourites[entry.id]==true) then rows[#rows+1]=entry;seen[entry.id]=true end
+        if (mode~="mine" and mode~="reserved" and mode~="favourites" and mode~="hr") or (mode=="hr" and self:HardReserveTarget(self.session,entry.id)) or (mode=="mine" and mine>0) or (mode=="reserved" and count and count.total>0) or (mode=="favourites" and favourites[entry.id]==true) then rows[#rows+1]=entry;seen[entry.id]=true end
     end
     if mode=="mine" or mode=="reserved" then
         for id,count in pairs(counts) do
             if not seen[id] and (mode=="reserved" or (count.players[A.me] or 0)>0) then
                 rows[#rows+1]={id=id,name="Item "..id,link=self:ReservationItemText(id),sources=call(A:ItemLibrary(self.session and self.session.selectedInstances),"GetSources",id) or {}}
             end
+        end
+    end
+    if mode=="hr" then
+        for _,id in ipairs(self:HardReserveIDs(self.session)) do
+            if not seen[id] then rows[#rows+1]={id=id,name="Item "..id,link=self:ReservationItemText(id),sources={}} end
         end
     end
     local query=(f.search:GetText() or ""):match("^%s*(.-)%s*$"):lower()
@@ -171,6 +177,8 @@ function S:RenderBrowserNavigation(counts)
     for _,row in pairs(counts) do total=total+row.total end
     local entries={{kind="view",mode="mine",text="My Reservations ("..mine..")"},{kind="view",mode="favourites",text="My Favourites ("..self:BrowserFavouriteCount()..")"},{kind="view",mode="reserved",text="All Reservations ("..total..")"},
         {kind="view",mode="all",text="All Loot"}}
+    local hard=#self:HardReserveIDs(self.session)
+    if hard>0 then table.insert(entries,4,{kind="view",mode="hr",text="Hard Reserves ("..hard..")"}) end
     for _,instance in ipairs(self:BrowserOptions()) do
         entries[#entries+1]={kind="instance",mode="all",instance=instance,text=instance}
         if self.browserInstance==instance then
@@ -320,7 +328,7 @@ function S:RenderBrowser()
     local counts=self:BrowserReserveCounts();self:RenderBrowserNavigation(counts)
     local rows=self:BrowserViewRows(counts)
     local mode=self.browserMode or "all"
-    f.listTitle:SetText(mode=="mine" and "My Reservations" or mode=="reserved" and "All Reservations" or mode=="favourites" and "My Favourites" or self.browserBoss or self.browserInstance or "All Loot")
+    f.listTitle:SetText(mode=="mine" and "My Reservations" or mode=="reserved" and "All Reservations" or mode=="favourites" and "My Favourites" or mode=="hr" and "Hard Reserves" or self.browserBoss or self.browserInstance or "All Loot")
     local key=tostring(session and session.id)..":"..mode..":"..tostring(self.browserInstance)..":"..tostring(self.browserBoss)..":"..f.search:GetText()
     if self.browserListKey~=key then self.browserListKey=key;self.browserItemOffset=0 end
     local height=math.max(1,#rows*42);f.itemsContent:SetHeight(height)
@@ -336,14 +344,16 @@ function S:RenderBrowser()
             local favourite=self:BrowserFavourites()[row.id]==true
             b.favourite.icon:SetDesaturated(not favourite);b.favourite.icon:SetAlpha(favourite and 1 or .55)
             b.favourite:SetBackdropBorderColor(favourite and .75 or .26,favourite and .57 or .28,favourite and .18 or .31,1)
-            b.name:SetText(self:ReservationItemText(row.id,row.link or row.name));b.source:SetText(self:BrowserItemDetails(row))
-            b.count:SetText(count and tostring(count.total) or "-");self:SetTextRole(b.count,mine>0 and "heading" or "body")
+            local hr=self:HardReserveTarget(session,row.id)
+            b.name:SetText(self:ReservationItemText(row.id,row.link or row.name));b.source:SetText(hr and ("Hard Reserve: "..self:DisplayPlayerName(hr)) or self:BrowserItemDetails(row))
+            b.count:SetText(hr and "HR" or count and tostring(count.total) or "-");self:SetTextRole(b.count,mine>0 and "heading" or "body")
             A:StyleLootCard(b,mine>0)
             local ok,icon=A.Client:Call("C_Item.GetItemIconByID",row.id);b.icon:SetTexture(ok and icon or "Interface/Icons/INV_Misc_QuestionMark")
             local itemCapped = session and session.itemCap and mine>=session.itemCap
-            b.add:SetEnabled(editable and used<limit and not itemCapped)
+            b.add:SetText(hr and "HR" or "Reserve")
+            b.add:SetEnabled(editable and used<limit and not itemCapped and not hr)
             if A.SetControlReason then
-                local reason = itemCapped and self:ItemCapMessage(session.itemCap)
+                local reason = hr and ("Hard Reserve: "..self:DisplayPlayerName(hr)) or itemCapped and self:ItemCapMessage(session.itemCap)
                     or editable and used>=limit and "All reservation slots are filled. Remove a pick first."
                 A:SetControlReason(b.add, reason)
             end

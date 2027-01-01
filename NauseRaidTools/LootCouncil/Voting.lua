@@ -1,7 +1,7 @@
 local _, A = ...
 
 function A:DefaultVoting()
-    return {limit = 1, visibility = "immediate", names = false, changes = true, duration = 0}
+    return {limit = 1, visibility = "immediate", names = true, changes = true, duration = 0}
 end
 
 function A:ValidVoting(r)

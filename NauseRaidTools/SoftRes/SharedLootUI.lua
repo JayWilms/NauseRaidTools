@@ -71,7 +71,7 @@ function S:RenderSharedLootUI()
         return a.id<b.id
     end)
     p.count=#rows;p.page=math.min(p.page,math.max(0,math.ceil(#rows/visible)-1))
-    p.summary:SetText("SoftRes Run | "..#rows.." collected copies | "..pending.." pending awards | "..#(s.pugQueue or {}).." queued | Queue starts SR / MS / OS rolling")
+    p.summary:SetText("SoftRes Run | "..#rows.." collected copies | "..pending.." pending awards | "..#(s.pugQueue or {}).." queued | Queue: HR awards / SR rolls")
     p.empty:SetShown(#rows==0);p.empty:SetText("No loot collected yet.\nUses the same holder bag reports as Guild Run; fresh eligible drops appear after looting. Manual item entry remains available.")
     local discovered=false;self.seenPugLoot=self.seenPugLoot or {}
     for _,entry in ipairs(rows) do if not self.seenPugLoot[s.id..":"..entry.id] then self.seenPugLoot[s.id..":"..entry.id]=true;discovered=true end end
@@ -82,17 +82,18 @@ function S:RenderSharedLootUI()
         if entry then
             local h=self:LootAward(entry);local remaining,label=A:TradeRemaining(entry)
             row.icon:SetTexture(A:ItemIcon(entry));row.caption:SetText(A:FitTimerItemName(self:ReservationItemText(tonumber(entry.link:match("item:(%d+)")),entry.link),row.holderMeasure,row.caption:GetWidth()));row.caption:SetTextColor(1,1,1)
-            row.detail:SetText((self.selectedPugLoot==entry.id and "Selected | " or "")..entry.status)
+            local hr=self:HardReserveTarget(s,tonumber(entry.link:match("item:(%d+)")))
+            row.detail:SetText((self.selectedPugLoot==entry.id and "Selected | " or "")..(hr and not entry.hrFresh and entry.status=="collected" and "Review copy before award" or entry.status))
             local name,status,color=A:LootHolderInfo(entry.holder);row.holder:SetText(A:FitTimerItemName(name,row.holderMeasure,row.holder:GetWidth()));row.holderStatus:SetText(status or "")
             row.holder:SetTextColor(color and color.r or 1,color and color.g or 1,color and color.b or 1)
             local cfg=A:WarningSettings()
             row.action:SetText(h and (h.status=="delivered" and "Delivered" or "Trade to "..A:DisplayName(h.winner))
-                or entry.status=="rolling" and "Rolling now" or entry.status=="collected" and "Queue for rolls" or "Queued")
+                or hr and (A.roster[hr] and ("HR: "..A:DisplayName(hr)) or "HR recipient absent") or entry.status=="rolling" and "Rolling now" or entry.status=="collected" and "Queue for rolls" or "Queued")
             local due=h and h.status=="pending" and remaining and remaining<=cfg.early
             row.deadline:SetText(due and (remaining==0 and "Timer elapsed" or remaining<60 and "Trade due in <1m"
                 or "Trade due in "..math.floor(remaining/60).."m") or "")
             row.deadline:SetTextColor(1,due and remaining<=cfg.urgent and .3 or .7,.2)
-            row.tradeLabel:SetText(h and (h.status=="delivered" and "Delivered" or (h.winner==h.holder and "Already held" or "Trade")) or (entry.status=="collected" and "Queue" or "Queued"))
+            row.tradeLabel:SetText(h and (h.status=="delivered" and "Delivered" or (h.winner==h.holder and "Already held" or "Trade")) or (entry.status=="collected" and (hr and "Award HR" or "Queue") or "Queued"))
             row.tradeLabel:SetTextColor(1,0.82,0.35)
             row.trade:Show()
             local canAct=h and h.status=="pending" and h.holder==A.me and h.winner~=A.me or (not h and self:IsHost() and entry.status~="rolling")
@@ -122,7 +123,7 @@ function S:RenderSharedLootUI()
     A:RenderLootManagementCard(entry,entry and self:ReservationItemText(tonumber(entry.link:match("item:(%d+)")),entry.link),
         entry and self:DisplayPlayerName(entry.holder),h and self:DisplayPlayerName(h.winner),
         h and h.status or entry and entry.status,
-        "Roll item opens a shared SR / MS / OS roll. Confirm delivery after the recipient receives the item.")
+        "Hard reserves award directly; other items open SR / MS / OS rolls. Confirm delivery after the recipient receives the item.")
     if u.itemToolsButton then
         bind(u.itemToolsButton,"OnClick",function() if S:ShowResults() then S.leaderRollUI.input:SetFocus() end end)
         u.itemToolsButton:SetText("Add Item");u.itemToolsButton:SetEnabled(self:IsHost())

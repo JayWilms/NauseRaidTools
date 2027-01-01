@@ -1013,7 +1013,7 @@ function A:PumpSender()
     if now+0.000001<nextSendAt or sendTokens+0.000001<1 then return end
     local selected
     for i,batch in ipairs(queue) do
-        local softRes=batch.kind=="nrt-sr-experiment-6" or batch.kind=="nrt-sr-group-test-1"
+        local softRes=batch.kind=="nrt-sr-experiment-7" or batch.kind=="nrt-sr-group-test-2"
         if (not combat or softRes) and (not batch.retryAt or A.Client:Uptime()>=batch.retryAt)
             and (not selected or batch.priority<queue[selected].priority) then selected=i end
     end

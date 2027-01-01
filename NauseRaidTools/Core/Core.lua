@@ -1,7 +1,7 @@
 local _, A = ...
 NauseRaidTools = A
 A.displayName = "Nause Raid Tools"
-A.version = "1.1.1"
+A.version = "1.1.3"
 A.protocol = 25
 A.defaultResponseDuration = 180
 A.confirmationDialogs = {}

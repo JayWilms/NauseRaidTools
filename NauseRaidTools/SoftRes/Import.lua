@@ -41,7 +41,7 @@ function S:Preview(text, session, resolve)
     local preview={rows={},issues={},revision=session.revision,id=session.id,source=tostring(data.metadata.id):sub(1,100)}
     local function issue(s) preview.issues[#preview.issues+1]=s end
     if data.metadata.hidden==true or data.metadata.hidden==1 then issue("Hidden reservations are not supported in this experiment.") end
-    if data.hardreserves and (type(data.hardreserves)~="table" or next(data.hardreserves)) then issue("Hard reserves are not supported yet; import blocked to preserve raid rules.") end
+    if data.hardreserves and (type(data.hardreserves)~="table" or next(data.hardreserves)) then issue("Imported hard reserves are not supported. Configure hard reserves in raid setup and export only soft reserves.") end
     if data.bonusrolls and (type(data.bonusrolls)~="table" or next(data.bonusrolls)) then issue("Bonus rolls are not supported yet; import blocked.") end
     local n=0;local seen={}
     for _,entry in pairs(data.softreserves) do
@@ -56,7 +56,10 @@ function S:Preview(text, session, resolve)
                 ids[#ids+1]=tonumber(item.id)
             end
             local _, limitIssue
-            if player and valid then _,limitIssue=self:Items(ids,self:ReservationLimit(session,player),session.itemCap) end
+            if player and valid then
+                _,limitIssue=self:Items(ids,self:ReservationLimit(session,player),session.itemCap)
+                if not limitIssue then _,limitIssue=self:CheckSoftReserveItems(session,ids) end
+            end
             if not player then issue("Unknown or ambiguous raid player: "..entry.name)
             elseif seen[player] then issue("Duplicate player row: "..entry.name)
             elseif not valid then issue("Invalid item IDs: "..entry.name)
@@ -80,6 +83,7 @@ function S:ApplyPreview(session, preview)
     -- players absent from the import retain their in-game reservations.
     for _,row in ipairs(preview.rows) do
         local items,why=self:Items(row.items,self:ReservationLimit(session,row.player),session.itemCap);if not items then return false,why end
+        local allowed,reason=self:CheckSoftReserveItems(session,items);if not allowed then return false,reason end
     end
     local names={};for name in pairs(session.reserves) do names[name]=true end
     for _,row in ipairs(preview.rows) do names[row.player]=true end

@@ -27,21 +27,40 @@ function A:AwardResponseLabel(item, target)
     if not item.automaticAssignment then return "No response" end
 end
 
+-- Persist shared presentation metadata, not a viewer's personal colours.
+-- Class tokens come from the actual raid unit, never from the item or name.
+function A:AwardWinnerClass(name)
+    local unit=self.roster and self.roster[name] or (name==self.me and "player")
+    if type(unit)~="string" or not self.Client or type(self.Client.Call)~="function" then return end
+    if self.Name and self:Name(unit)~=name then return end
+    local ok,_,class=self.Client:Call("UnitClass",unit)
+    if ok and type(class)=="string" and #class<=16 and class:match("^[A-Z]+$") then return class end
+end
+function A:AwardResponseColor(item,target)
+    local response=item.responses[target]
+    local option=not item.awardReason and response and self.ResponseOption and self:ResponseOption(response.choice,item)
+    return option and option.color
+end
 function A:AwardSnapshot(item)
     local totals = self:BallotTotals(item)
     local response = item.responses[item.winner]
+    local latest=item.corrections and item.corrections[#item.corrections]
+    local saved=latest and latest.to==item.winner and latest or (item.originalAward and item.originalAward.winner==item.winner and item.originalAward)
+    local winnerClass=(saved and saved.winnerClass) or self:AwardWinnerClass(item.winner)
+    local responseColor=(saved and saved.responseColor) or self:AwardResponseColor(item,item.winner)
     if not item.awardedAt and NauseRaidToolsDB then
         local key = (self.state.historyID or self.state.id) .. ":" .. item.id
         for _, old in ipairs(NauseRaidToolsDB.history or {}) do
             if old.key == key and old.winner == item.winner and old.time then
                 return {winner = old.winner, response = old.response or (response and response.choice),responseLabel=old.responseLabel or (old.response and self:ResponseLabel(old.response,item)) or self:AwardResponseLabel(item,item.winner), time = old.time,
-                    master = old.master or self.state.master, votes = old.votes or 0, timeSource = old.timeSource or "observed"}
+                    master = old.master or self.state.master, votes = old.votes or 0, timeSource = old.timeSource or "observed",
+                    winnerClass=old.winnerClass or winnerClass,responseColor=old.responseColor or responseColor}
             end
         end
     end
     return {winner = item.winner, response = response and response.choice,responseLabel=self:AwardResponseLabel(item,item.winner),awardReason=item.awardReason,awardNote=item.awardNote,automatic=item.automaticAssignment, time = item.awardedAt or A.Client:ServerTime(),
         master = item.awardedBy or self.state.master, votes = item.awardedVotes or totals[item.winner] or 0,
-        timeSource = item.awardedAt and "award" or "observed"}
+        timeSource = item.awardedAt and "award" or "observed",winnerClass=winnerClass,responseColor=responseColor}
 end
 
 function A:CleanCorrectionReason(reason)
@@ -70,6 +89,7 @@ function A:ReduceCorrection(sender, p, item)
         revision = revision + 1, from = item.winner, to = target, by = sender,
         time = p.awardedAt or A.Client:ServerTime(), reason = reason,
         response = item.responses[target] and item.responses[target].choice,responseLabel=self:AwardResponseLabel(item,target), votes = votes,
+        winnerClass=self:AwardWinnerClass(target),responseColor=self:AwardResponseColor(item,target),
     }
     item.winner, item.awardRevision = target, revision + 1
     item.awardedAt, item.awardedBy, item.awardedVotes = p.awardedAt or A.Client:ServerTime(), sender, votes
@@ -79,13 +99,25 @@ end
 
 -- A final archive record is independent of the active row and can be
 -- imported even when a recipient missed the preceding award/delivery delta.
-function A:BuildAwardHistoryRecord(item)
+function A:BuildAwardHistoryRecord(item,previous)
     local s=self.state
     if self.demo or not s or not item.winner then return end
     local tracked=self:TrackedForItem(item)
     local quality=self:HistoryItemQuality(item.link,item.quality or (tracked and tracked.quality))
     if quality==2 then return end
     local record=self:AwardSnapshot(item)
+    -- Delayed delivery and archiving may happen after the winner has left.
+    -- Reuse only metadata from the same award revision and winner.
+    if (not record.winnerClass or (record.response and not record.awardReason and not record.responseColor)) and previous==nil then
+        local key=(s.historyID or s.id)..":"..item.id
+        for _,old in ipairs(NauseRaidToolsDB and NauseRaidToolsDB.history or {}) do
+            if old.key==key then previous=old;break end
+        end
+    end
+    if previous and previous.winner==record.winner and (previous.revision or 1)==(item.awardRevision or 1) then
+        record.winnerClass=record.winnerClass or previous.winnerClass
+        record.responseColor=record.responseColor or previous.responseColor
+    end
     record.delivery,record.deliveryRevision=self.Copy(item.delivery),item.delivery and item.delivery.revision or 0
     record.key,record.item,record.revision=(s.historyID or s.id)..":"..item.id,item.link,item.awardRevision or 1
     record.quality,record.quantity=quality,item.quantity
@@ -110,7 +142,7 @@ function A:UpsertAward(item)
             index = i; break
         end
     end
-    local record=self:BuildAwardHistoryRecord(item)
+    local record=self:BuildAwardHistoryRecord(item,index and history[index] or false)
     if not record then return end
     if index then history[index] = record else history[#history + 1] = record end
     self.tierAwardHistory=nil

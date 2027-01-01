@@ -546,7 +546,7 @@ function A:BuildSettingsUI(u,window,text,button,edit)
     dropdown(u.ruleVisibility,{{"Immediately","immediate"},{"After Your Vote","own"},{"After Award","closed"}},function(v) A:UpdateVotingRule("visibility",v) end)
     row(council,"Reveal vote totals","Choose when council members can see the results.",489,u.ruleVisibility)
     dropdown(u.ruleNames,{{"Totals Only",false},{"Show Voter Names",true}},function(v) A:UpdateVotingRule("names",v) end)
-    row(council,"Voter identities","Controls whether revealed results include voter names.",562,u.ruleNames)
+    row(council,"Voter identities","Show voter names when hovering over revealed vote counts in Voting.",562,u.ruleNames)
     description(council,"The Raid Leader votes if they are the Master Looter or a council member. Active rounds lock manual membership and voting rules, except council membership in shared tests.",640);council:SetHeight(710)
     u.councilBelowPositions={}
     for i=councilBelowStart,#u.settingsPositions do
@@ -1149,8 +1149,8 @@ function A:BuildLayoutPreview(u,window,text,button,dropdown)
         local label=text(parent,value,size or 12,x,-y,width);label:SetHeight(22);label:SetMaxLines(1)
         f.objects[#f.objects+1]=label;return label
     end
-    f.panel=function(parent,x,y,width,height)
-        local panel=CreateFrame("Frame",nil,parent,"BackdropTemplate");A:StylePanel(panel)
+    f.panel=function(parent,x,y,width,height,headerHeight)
+        local panel=CreateFrame("Frame",nil,parent,"BackdropTemplate");A:StylePanel(panel,headerHeight)
         panel:SetPoint("TOPLEFT",x,-y);panel:SetSize(width,height)
         f.objects[#f.objects+1]=panel;return panel
     end
@@ -1227,11 +1227,13 @@ function A:RenderLayoutPreview()
         label(surface,"3/4 council voted | Sample ballot",x,226,tw,11)
         if compact then sample(surface,"Compare Gear",x,258,130);sample(surface,"Full History",x+140,258,120)
         else
-            local gear=panel(surface,w-260,0,260,180)
-            label(gear,"Selected Loot",12,12,236,13);label(gear,"|cffa335eeSample Sword|r",12,44,236)
+            local gear=panel(surface,w-260,0,260,180,24)
+            local gearTitle=label(gear,"Selected Loot",12,0,236,13);A:LayoutTitleText(gearTitle,12,236,24)
+            label(gear,"|cffa335eeSample Sword|r",12,44,236)
             label(gear,"One-Hand | Sword",12,72,236,11);label(gear,"+ Strength | + Stamina",12,100,236,11)
-            local history=panel(surface,w-260,192,260,130)
-            label(history,"Player Loot History",12,12,236,13);label(history,"Sample previous award",12,48,236,11)
+            local history=panel(surface,w-260,192,260,130,24)
+            local historyTitle=label(history,"Player Loot History",12,0,236,13);A:LayoutTitleText(historyTitle,12,236,24)
+            label(history,"Sample previous award",12,48,236,11)
         end
     else
         label(surface,"Item",0,0,w*.5,11)

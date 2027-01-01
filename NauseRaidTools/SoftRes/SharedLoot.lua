@@ -1,12 +1,47 @@
 local _, namespace = ...
 local S = namespace.SoftRes or namespace
 local A=S.base
-local KIND="nrt-sr-experiment-6"
+local KIND="nrt-sr-experiment-7"
 function S:LootEntry(id)
     for _,entry in ipairs(self.session and self.session.lootEntries or {}) do if entry.id==id then return entry end end
 end
 function S:LootAward(entry)
     return entry and entry.award and self:AwardByID(entry.award)
+end
+-- An HR award belongs to a collected physical copy, never a roll round.
+function S:RecordHardReserve(s,e)
+    if not self:IsHost() or s~=self.session or not s.locked then return false,"Lock reservations before awarding hard reserves." end
+    local item=tonumber(e.link:match("item:(%d+)"))
+    local target=self:HardReserveTarget(s,item)
+    if not target then return false,"Item is not hard reserved." end
+    if not A.roster[target] then return false,"Hard reserve recipient is not in the raid: "..self:DisplayPlayerName(target) end
+    if e.status~="collected" or e.award or e.kind=="missing" or e.verifiedHolder~=true or self:LootEntry(e.id)~=e then return false,"Review the exact collected copy before awarding." end
+    if #s.history>=500 then return false,"Session award limit reached." end
+    for _,h in ipairs(s.history) do
+        if h.status~="cancelled" and h.guid==e.guid then return false,"This copy already has an award." end
+    end
+    local now=A.Client:ServerTime()
+    s.awardSerial=(s.awardSerial or 0)+1
+    local h={id=s.id..":award:"..s.awardSerial,item=item,winner=target,tier="HR",roll=0,time=now,revision=1,status="pending",consumed=false,
+        candidateTiers={},rollLog={},candidates={},passed={},eligible={},lootEntry=e.id,holder=e.holder,guid=e.guid,
+        audit={{action="hard-reserve",by=s.owner,time=now},{action="collected-holder",by=e.holder,time=now}}}
+    s.history[#s.history+1]=h;e.award=h.id;e.status="awarded";e.hrAutoAwarded=true
+    return true,self:RoundItemText({item=item,lootEntry=e.id}).." awarded to "..self:DisplayPlayerName(target).." (Hard Reserve). Delivery pending."
+end
+function S:AwardCollectedHardReserves()
+    local s=self.session
+    if not self:IsHost() or not s.locked then return end
+    local notices={}
+    for _,e in ipairs(s.lootEntries or {}) do
+        if e.hrFresh and not e.hrAutoAwarded and self:HardReserveTarget(s,tonumber(e.link:match("item:(%d+)"))) and e.status=="collected" and e.kind~="missing" then
+            local ok,message=self:RecordHardReserve(s,e)
+            if ok then notices[#notices+1]=message end
+        end
+    end
+    if #notices>0 then
+        s.revision=s.revision+1;self:Publish()
+        for _,message in ipairs(notices) do self:Announce(message) end
+    end
 end
 function S:CollectPugLoot(sender,p)
     local s=self.session
@@ -40,7 +75,14 @@ function S:CollectPugLoot(sender,p)
             e={id=s.nextLootID,guid=v.guid,link=v.link,holder=sender,status="collected"};s.lootEntries[#s.lootEntries+1]=e
         end
         e.link=v.link;e.kind=v.kind;e.seconds=v.kind=="timed" and v.seconds or nil;e.maxSeconds=math.max(e.maxSeconds or 1,e.seconds or 1);e.observedAt=math.min(now,p.sampledAt);e.verifiedHolder=true
-        if v.recentPickup and v.kind ~= "missing" and not e.srDropReported then
+        local itemID=tonumber(e.link:match("item:(%d+)"))
+        local hr=self:HardReserveTarget(s,itemID)
+        if hr and v.recentPickup then e.hrFresh=true end
+        if hr and e.hrFresh and s.locked and not e.hrAutoAwarded and e.status=="collected" and e.kind~="missing" then
+            local ok,message=self:RecordHardReserve(s,e)
+            if ok then notices[#notices+1]=message end
+        end
+        if v.recentPickup and v.kind ~= "missing" and not e.srDropReported and not hr then
             e.srDropReported = true
             local itemID = tonumber(e.link:match("item:(%d+)"))
             local names, counts = self:Reservers(itemID)
@@ -106,9 +148,19 @@ function S:QueuePugLoot(id)
     s.pugQueue=s.pugQueue or {};local add={}
     for _,entry in ipairs(s.lootEntries or {}) do if (not id or entry.id==id) and entry.status=="collected" and entry.kind~="missing" then add[#add+1]=entry end end
     if id and #add==0 then local e=self:LootEntry(id);if not e or e.status~="queued" then return false,"Select an available collected item." end end
-    for _,e in ipairs(add) do e.status="queued";s.pugQueue[#s.pugQueue+1]=e.id end
-    s.revision=s.revision+1;self:Publish()
-    return self:StartNextPugLoot()
+    local notices,blocked={},nil
+    local changed=false
+    for _,e in ipairs(add) do
+        if self:HardReserveTarget(s,tonumber(e.link:match("item:(%d+)"))) then
+            local ok,message=self:RecordHardReserve(s,e)
+            if ok then changed=true;notices[#notices+1]=message else blocked=message end
+        else e.status="queued";s.pugQueue[#s.pugQueue+1]=e.id;changed=true end
+    end
+    if changed then s.revision=s.revision+1;self:Publish() end
+    for _,message in ipairs(notices) do self:Announce(message) end
+    if id and blocked then return false,blocked end
+    local ok,why=self:StartNextPugLoot()
+    return ok,why or blocked
 end
 function S:StartNextPugLoot()
     local s=self.session
@@ -141,7 +193,9 @@ function S:Command(text)
     if self:IsHost() and text=="cancel" and self.session and self.session.round and self.session.round.lootEntry then
         local e=self:LootEntry(self.session.round.lootEntry);if e then e.status="collected" end
     end
-    return command(self,text)
+    local ok,why=command(self,text)
+    if ok and text:lower():match("^%s*lock%s*$") then self:AwardCollectedHardReserves() end
+    return ok,why
 end
 function S:ArchivePugLoot()
     if not self:IsHost() then return false,"Only the leader may archive delivered copies." end
@@ -168,6 +222,9 @@ function S:ValidSnapshot(s)
         local ids,guids={},{}
         for _,entry in ipairs(s.lootEntries) do
             if type(entry)~="table" or not self.Integer(entry.id,1,10000) or ids[entry.id] or type(entry.guid)~="string" or #entry.guid<6 or #entry.guid>100 or not entry.guid:match("^Item%-[%w%-]+$") or guids[entry.guid] or type(entry.holder)~="string" or #entry.holder>100 or not A:EquipmentLink(entry.link) or (entry.status~="collected" and entry.status~="queued" and entry.status~="rolling" and entry.status~="awarded") then return false end
+            if entry.hrAutoAwarded~=nil and entry.hrAutoAwarded~=true then return false end
+            if entry.hrFresh~=nil and entry.hrFresh~=true then return false end
+            if self:HardReserveTarget(s,tonumber(entry.link:match("item:(%d+)"))) and (entry.status=="queued" or entry.status=="rolling") then return false end
             if entry.kind~="timed" and entry.kind~="unbound" and entry.kind~="unknown" and entry.kind~="missing" then return false end
             if entry.kind=="timed" and not self.Integer(entry.seconds,0,604800) then return false end
             if not self.Integer(entry.observedAt,0,100000000000) then return false end

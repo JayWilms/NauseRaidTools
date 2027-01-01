@@ -17,7 +17,14 @@ local names = {[1] = "Head", [2] = "Neck", [3] = "Shoulders", [4] = "Shirt", [5]
     [11] = "Ring 1", [12] = "Ring 2", [13] = "Trinket 1", [14] = "Trinket 2",
     [15] = "Back", [16] = "Main hand", [17] = "Off hand", [18] = "Ranged / relic", [19] = "Tabard"}
 
+-- Tier tokens are miscellaneous items, but the catalog already identifies
+-- the slot of the armor they redeem. Reuse stable inventory-slot arrays.
+local tokenSlots = {}
+for index, slot in ipairs(A.tierInventorySlots or {}) do tokenSlots[index] = {slot} end
+
 function A:ComparisonSlots(item)
+    local tier = item and self.TierAwardItem and self:TierAwardItem(item.link)
+    if tier and tier.classes and tokenSlots[tier.slot] then return tokenSlots[tier.slot] end
     local d = self:ItemDetails(item)
     if item and self.RecipeIdentity and self:RecipeIdentity(item.link,d.classID,d.subclassID) then return end
     local slot = d.slot

@@ -1,7 +1,7 @@
 local _, namespace = ...
 local S = namespace.SoftRes or namespace
 local A=S.base
-local KIND="nrt-sr-experiment-6"
+local KIND="nrt-sr-experiment-7"
 function S:DeliveryView()
     if not self.session then self.deliveryView=nil;return end
     local s=self.session

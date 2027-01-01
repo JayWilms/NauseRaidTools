@@ -88,7 +88,7 @@ function S:Render()
         end
         for name in pairs(A.roster) do if not s.reserves[name] then lines[#lines+1]="Missing picks: "..self:DisplayPlayerName(name) end end
         lines[#lines+1]="";lines[#lines+1]="RECENT WINNERS (recorded results; delivery not verified):"
-        for i=#s.history,math.max(1,#s.history-9),-1 do local h=s.history[i];lines[#lines+1]=self:DisplayPlayerName(h.winner).." — item "..h.item.." — "..h.tier.." — "..h.roll end
+        for i=#s.history,math.max(1,#s.history-9),-1 do local h=s.history[i];lines[#lines+1]=self:DisplayPlayerName(h.winner).." — item "..h.item.." — "..self:AwardResultText(h) end
     end
     f.output:SetText(table.concat(lines,"\n"));f.outputParent:SetHeight(math.max(235,f.output:GetStringHeight()+10))
 end
@@ -101,6 +101,12 @@ local function addReservationLines(tooltip, itemData)
     end
     if not itemID then return end
 
+    local hr=S:HardReserveTarget(S.session,itemID)
+    if hr then
+        tooltip:AddLine("Hard Reserve (every copy)",1,.82,.25)
+        tooltip:AddLine(S:PlayerText(hr),1,1,1)
+        return true
+    end
     local names, counts = S:Reservers(itemID)
     if #names == 0 then return end
     tooltip:AddLine("Soft Reserves", 1, .82, .25)

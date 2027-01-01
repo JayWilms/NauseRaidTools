@@ -52,6 +52,9 @@ function S:ScanInventoryLoot(c)
         local first=c.lootBagFirstSeen[e.guid] or now;c.lootBagFirstSeen[e.guid]=first
         local pending=evidence and evidence.expires>=now and (evidence.claims[e.guid] or (evidence.remaining>0 and first>=evidence.at-5))
         local retired=self.session.retiredLootGUIDs and self.session.retiredLootGUIDs[e.guid]
+        -- A timed item already in bags at setup/reload may be from an older
+        -- raid. Show it for explicit review, but never auto-award on that alone.
+        local hr=self:HardReserveTarget(self.session,e.item)
         if not retired and (old or (e.count==1 and c:ShouldCollectLoot(e.quality))) then
             local ok,kind,seconds=pcall(function() return c:ReadTradeTimer(e.bag,e.slot,ItemLocation:CreateFromBagAndSlot(e.bag,e.slot)) end)
             if not ok then kind,seconds="unknown",nil;inventory.complete=false end
@@ -60,7 +63,12 @@ function S:ScanInventoryLoot(c)
                 if pending and not evidence.claims[e.guid] then
                     evidence.claims[e.guid]=true;evidence.remaining=evidence.remaining-1
                 end
-                local recentPickup = pending and kind ~= "missing" and not (old and old.srDropReported) or nil
+                local recentPickup
+                if hr then
+                    recentPickup=kind~="missing" and not (old and old.hrFresh) and (pending or (not old and first~=-math.huge and kind=="timed")) and true or nil
+                else
+                    recentPickup=pending and kind~="missing" and not (old and old.srDropReported) or nil
+                end
                 local changed=not old or old.kind~=kind or (kind=="timed" and math.abs((old.seconds or 0)-math.max(0,server-(old.observedAt or 0))-(seconds or 0))>120)
                 if recentPickup or changed or server-(old and old.observedAt or 0)>=30 then
                     samples[#samples+1]={guid=e.guid,link=e.link,kind=kind,seconds=seconds,recentPickup=recentPickup}

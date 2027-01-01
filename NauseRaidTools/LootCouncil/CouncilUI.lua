@@ -9,6 +9,40 @@ function A:VotingResponseLabel(item,response)
     if response.choice~=0 then return self:ResponseLabel(response.choice,item) end
     return item.status=="open" and "Waiting…" or "No response"
 end
+-- Use the same authorised private view as the count, never raw ballots.
+-- In particular, a concealed or stale view must not reveal voter identities.
+function A:AddCandidateVotesTooltip(tooltip,item,candidate,view)
+    view = view or self:VisibleVoting(item)
+    tooltip:AddLine("Votes for " .. self:FullDisplayName(candidate),1,.82,.45)
+    if not view.totals then
+        tooltip:AddLine("Vote results are not visible yet.",.75,.75,.75,true)
+    else
+        local count=view.totals[candidate] or 0
+        if count==0 then
+            tooltip:AddLine("No votes yet.",.75,.75,.75)
+        elseif not view.voterNames then
+            tooltip:AddLine("Voter names are hidden by the voting rules.",.75,.75,.75,true)
+        else
+            local voters=view.voterNames[candidate] or {}
+            for _,voter in ipairs(voters) do tooltip:AddLine(self:FullDisplayName(voter),1,1,1) end
+            if #voters==0 then tooltip:AddLine("Voter names unavailable.",.75,.75,.75,true) end
+        end
+    end
+end
+
+function A:ShowCandidateVotesTooltip(button,view)
+    local row=button:GetParent()
+    local item=self.state and self:ItemByID(self.selectedItem)
+    if not item or not row.candidate or not self:CanViewCouncil() or not row:IsShown() then
+        if GameTooltip:GetOwner()==button then GameTooltip:Hide() end
+        return
+    end
+    GameTooltip:SetOwner(button,"ANCHOR_RIGHT")
+    GameTooltip:ClearLines()
+    self:AddCandidateVotesTooltip(GameTooltip,item,row.candidate,view)
+    GameTooltip:Show()
+end
+
 function A:OpenCandidateResponseMenu(row)
     local state = self.state
     local item = state and self:ItemByID(self.selectedItem)
@@ -168,12 +202,12 @@ function A:BuildCouncilUI(u, window, text, button)
     -- Keep one saved/movable footprint, with a voting surface and two aligned
     -- right-hand panes. Columns and pane bounds reflow at normal text scale.
     f:SetBackdrop(nil)
-    f.headerBand:Hide()
     u.votingSurface=CreateFrame("Frame",nil,f,"BackdropTemplate")
     u.votingSurface:SetPoint("TOPLEFT",0,0);u.votingSurface:SetSize(780,640)
     local level=f:GetFrameLevel()
     if type(level)=="number" then u.votingSurface:SetFrameLevel(level) end
-    self:StylePanel(u.votingSurface,34)
+    u.votingSurface.nrtMetalWindow=true
+    self:StylePanel(u.votingSurface)
     f.closeButton:ClearAllPoints();f.closeButton:SetPoint("TOPLEFT",746,-4)
     move(f.title, f, 80, 12, 650)
     u.session = window("NauseRaidToolsSession", "Session Controls", 930, 235)
@@ -274,6 +308,16 @@ function A:BuildCouncilUI(u, window, text, button)
         local function hideTierTooltip(b) if GameTooltip:GetOwner()==b then GameTooltip:Hide() end end
         row.tierHover:SetScript("OnLeave",hideTierTooltip)
         row.tierHover:SetScript("OnHide",hideTierTooltip)
+        row.voteHover=CreateFrame("Button",nil,row)
+        row.voteHover:SetPoint("TOPLEFT",510,-1);row.voteHover:SetSize(40,20)
+        row.voteHover:RegisterForClicks("LeftButtonUp","RightButtonUp")
+        row.voteHover:SetScript("OnClick",function(_,mouse)
+            local action=row:GetScript("OnClick")
+            if action then action(row,mouse) end
+        end)
+        row.voteHover:SetScript("OnEnter",function(b) A:ShowCandidateVotesTooltip(b) end)
+        row.voteHover:SetScript("OnLeave",hideTierTooltip)
+        row.voteHover:SetScript("OnHide",hideTierTooltip)
         row.pick = button(row, "Vote", 466, -1, 66, function()
             A.selectedCandidate = row.candidate; A:VoteForCandidate()
         end); row.pick:SetHeight(20)
@@ -360,7 +404,7 @@ function A:ParentVotingContent()
         if not excluded[child] then child:SetParent(surface) end
     end
     for _,region in ipairs({frame:GetRegions()}) do
-        if region~=frame.headerBand and not (frame.nrtRoundRegions and frame.nrtRoundRegions[region]) then region:SetParent(surface) end
+        if not (frame.nrtRoundRegions and frame.nrtRoundRegions[region]) then region:SetParent(surface) end
     end
 end
 function A:LayoutVotingColumns(surface,compactMode)
@@ -401,6 +445,7 @@ function A:LayoutVotingColumns(surface,compactMode)
             gear:ClearAllPoints();gear:SetPoint("TOPLEFT",4+columns[5].x+offset,-1)
         end
         row.tierHover:ClearAllPoints();row.tierHover:SetPoint("TOPLEFT",4+columns[6].x,-1);row.tierHover:SetWidth(columns[6].width)
+        row.voteHover:ClearAllPoints();row.voteHover:SetPoint("TOPLEFT",4+columns[7].x,-1);row.voteHover:SetWidth(columns[7].width)
         row.pick:ClearAllPoints();row.pick:SetPoint("TOPLEFT",4+columns[8].x,-1);row.pick:SetWidth(math.max(1,columns[8].width-2))
         row.noteButton:ClearAllPoints();row.noteButton:SetPoint("TOPLEFT",4+columns[9].x+(columns[9].width-22)/2,-1)
         row.award:ClearAllPoints();row.award:SetPoint("TOPLEFT",4+columns[10].x,-1);row.award:SetWidth(math.max(1,columns[10].width-2))
@@ -442,7 +487,9 @@ function A:RenderCouncilTable(item, candidates, draft)
     self:StyleLootCard(u.votingCard,item~=nil)
     local tier = item and self:TierAwardItem(item.link)
     local tierHistory = tier and #candidates>0 and self:TierAwardHistory() or {}
-    local own=item and self:VisibleVoting(item).ownBallot
+    local ballotView=item and self:VisibleVoting(item)
+    local own=ballotView and ballotView.ownBallot
+    local hovered=GameTooltip:GetOwner()
     for i, row in ipairs(u.candidates) do
         local c = i<=(self.votingCandidateRows or 14) and candidates[(self.candidatePage or 0)*(self.votingCandidateRows or 14)+i]
         if c then
@@ -519,6 +566,8 @@ function A:RenderCouncilTable(item, candidates, draft)
                 self.networkMetrics.candidatePaintSkips=(self.networkMetrics.candidatePaintSkips or 0)+1
             end
         end
+        -- Refresh only the open hover, even when voters swap without a count change.
+        if hovered==row.voteHover then self:ShowCandidateVotesTooltip(hovered,ballotView) end
     end
     -- These summaries are available from the history button; keep the table uncluttered.
     for _, row in ipairs(u.playerHistoryRows) do row:Hide() end

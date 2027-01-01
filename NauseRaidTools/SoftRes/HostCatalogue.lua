@@ -1,7 +1,7 @@
 local _, namespace = ...
 local S = namespace.SoftRes or namespace
 local A=S.base
-local LIVE,TEST="nrt-sr-experiment-6","nrt-sr-group-test-1"
+local LIVE,TEST="nrt-sr-experiment-7","nrt-sr-group-test-2"
 local batchSize,maxItems=12,6000
 local function text(value,max)
     return type(value)=="string" and #value>0 and #value<=max and not value:find("[%c|]")

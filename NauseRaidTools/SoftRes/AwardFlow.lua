@@ -24,6 +24,7 @@ function S:AmendAward(id,revision,target,reason)
     if not h or h.revision~=revision or h.status~="pending" then return false,"Award changed or is no longer pending. Reopen it." end
     if type(reason)~="string" or #reason<1 or #reason>160 then return false,"Enter a reason (1–160 bytes)." end
     if target then
+        if h.tier=="HR" then return false,"Hard reserves have a fixed recipient for this run. Cancel the award if delivery is not possible." end
         if (h.candidateTiers and h.candidateTiers[target]~=h.tier) or target==h.winner or not A.roster[target] or not h.candidates[target] or h.passed[target] then return false,"Choose a different current raid member with a valid recorded roll in this round." end
         if h.tier=="SR" and (not h.eligible[target] or reserveCount(s,target,h.item)<1) then return false,"Corrected winner has no remaining SR for this item." end
     end
@@ -91,7 +92,7 @@ end
 
 local packet=A.Packet
 function A:Packet(sender,p,...)
-    if type(p)=="table" and p.kind=="nrt-sr-experiment-6" and p.protocol==self.protocol and p.action=="award-copy" then
+    if type(p)=="table" and p.kind=="nrt-sr-experiment-7" and p.protocol==self.protocol and p.action=="award-copy" then
         if S:IsHost() and self.roster[sender] and type(p.data)=="table" and p.data.sid==S.session.id then
             local ok,why=S:BindAward(sender,p.data.id,p.data.revision,p.data.guid)
             if not ok then S:Send("notice",why,sender) end

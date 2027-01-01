@@ -1,6 +1,42 @@
 Nause Raid Tools — Release Changelog
 =====================================
 
+1.1.3 — Hard Reserves
+-----------------------
+- Added Hard Reserves to SoftRes raid setup. Shift-click an item or enter
+  its ID, choose a raid member, and add or remove reservations before starting.
+- Every copy of a reserved item is assigned to that player for the entire run.
+  Fresh collected copies are awarded directly after reservations are locked,
+  bypassing SR, MS and OS rolls without using a soft reserve.
+- Hard reserves appear in the item browser, item tooltips and raid instructions.
+  Awards are recorded as Hard Reserve and use the existing delivery workflow.
+- Recipients who leave the raid retain their reservation. Copies wait for
+  their return; they are not released for normal rolling.
+- Duplicate-copy protection, reload recovery, import validation and explicit
+  review of pre-existing timed copies without fresh pickup evidence.
+- Hard Reserves can be checked in normal SoftRes practice mode.
+- Core Loot Council protocol remains 25; SoftRes transport has been updated.
+  All SoftRes addon users should update together between raids.
+- Automated checks passed. Live client layout and raid testing are still needed.
+
+1.1.2 — Voting, Loot History & Window Polish
+-------------------------------------------
+- Tier tokens show the raider's equipped item in the matching armour slot.
+  Covers all 18 currently catalogued Tier 1 tokens.
+- Hover over the Votes count to see which council members voted for that
+  candidate. Voter names follow the session's visibility and privacy rules.
+  New setups show names by default; existing setups retain their choice.
+- Loot History shows winner class colours and configured response colours.
+  New awards retain class and shared response colour metadata after reload,
+  delivery and archiving. Older awards use known class information if available;
+  unknown classes remain neutral. Personal response colours remain local.
+- Matching rounded title bars throughout NRT and SoftRes, including Selected
+  Loot and Player Loot History. Expanded headers join the panel body;
+  collapsed headers retain rounded corners.
+- Protocol remains 25; existing SavedVariables remain compatible.
+- 30 automated regression suites passed, including simulated three-hour
+  20- and 40-player raids. In-game visual verification is still needed.
+
 1.1.1 — Loot Quality Colours
 -----------------------------
 - Consistent item rarity colours in Loot History, Player Loot History,

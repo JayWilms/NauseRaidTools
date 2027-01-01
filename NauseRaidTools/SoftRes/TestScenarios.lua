@@ -28,7 +28,7 @@ function S:LayoutTestScenarios()
     if active and not f.scenarioPanel then
         local panel = self:CreateUIFrame("Frame", nil, f, "BackdropTemplate")
         f.scenarioPanel = panel
-        panel:SetPoint("TOPLEFT", f.reservePanel, "BOTTOMLEFT", 0, -12)
+        panel:SetPoint("TOPLEFT", f.hrPanel or f.reservePanel, "BOTTOMLEFT", 0, -12)
         panel:SetSize(f.reservePanel:GetWidth(), 118)
         A:StylePanel(panel)
         self:UILabel(panel, "Test Scenario", 12, -12, 540, true)
@@ -115,7 +115,9 @@ function S:SimulateTestRolls(round)
 end
 local confirm=S.ConfirmPugSetup
 function S:ConfirmPugSetup(...)
-    local pending=self.testSetup;local ok,why=confirm(self,...)
+    local pending=self.testSetup
+    if pending and next(self.setupHardReserves or {}) and self.testScenario and self.testScenario~="normal" and self.testScenario~="import" then return false,"Use Normal run or Import examples when testing hard reserves." end
+    local ok,why=confirm(self,...)
     if ok and pending and self.test then
         local row=definition(self.testScenario);self:Print("TEST SCENARIO — "..row[2]..": "..row[3])
         if self.testScenario=="delivery" then local award=self:LatestAward();self:ShowAwardQueue(award and award.id)

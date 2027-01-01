@@ -1,8 +1,8 @@
 local _, namespace = ...
 local S = namespace.SoftRes or namespace
 local A=S.base
-local TEST="nrt-sr-group-test-1"
-local LIVE="nrt-sr-experiment-6"
+local TEST="nrt-sr-group-test-2"
+local LIVE="nrt-sr-experiment-7"
 local function testID(id) return type(id)=="string" and #id<=100 and id:match("^sr%-group%-test:")~=nil end
 local transport=A.Send
 function A:Send(packet,target,options)

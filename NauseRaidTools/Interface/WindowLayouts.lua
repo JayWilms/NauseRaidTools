@@ -175,6 +175,7 @@ function A:RefreshWindowChrome(frame)
     frame.lockButton.leftStem:SetShown(locked)
     frame.collapseButton:SetText(frame.nrtCollapsed==true and "+" or "−")
     frame.nrtHeader:SetWidth(width)
+    self:SetJoinedWindowHeader(frame.nrtHeader,frame.nrtCollapsed~=true)
     if layoutButton then
         local full=self:LootWindowLayout(layoutKinds[frame.nrtWindowName])=="Full"
         for _,part in ipairs(layoutButton.backSquare) do part:SetShown(full) end
@@ -203,7 +204,7 @@ function A:CaptureWindowBody(frame)
     end
     for _,region in ipairs({frame:GetRegions()}) do
         local kind=region:GetObjectType()
-        if region~=frame.headerBand and not (frame.nrtRoundRegions and frame.nrtRoundRegions[region]) and (kind=="FontString" or kind=="Texture") then
+        if not (frame.nrtRoundRegions and frame.nrtRoundRegions[region]) and (kind=="FontString" or kind=="Texture") then
             region:SetParent(body)
         end
     end
@@ -231,9 +232,10 @@ function A:InstallWindowChrome(frame,name,button)
     local header=CreateFrame("Frame",nil,frame,"BackdropTemplate")
     frame.nrtHeader=header
     header:SetPoint("TOPLEFT",0,0);header:SetSize(frame:GetWidth(),34)
-    self:StylePanel(header,34)
-    header:SetBackdropColor(.10,.105,.125,1);header.headerBand:Hide()
-    frame.headerBand:Hide()
+    header.nrtMetalWindow=true
+    self:StylePanel(header)
+    header:SetBackdropColor(.10,.105,.125,1)
+    self:SetJoinedWindowHeader(header,true)
     frame.title:SetParent(header);frame.closeButton:SetParent(header)
     local level=frame:GetFrameLevel();if type(level)=="number" then header:SetFrameLevel(level+30) end
     header:EnableMouse(true);header:RegisterForDrag("LeftButton")

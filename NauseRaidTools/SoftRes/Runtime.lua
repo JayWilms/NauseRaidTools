@@ -3,7 +3,7 @@ local S = namespace.SoftRes or namespace
 local A=NauseRaidTools
 S.base=A
 NauseSoftReserve=S
-local KIND="nrt-sr-experiment-6"
+local KIND="nrt-sr-experiment-7"
 function S:DisplayPlayerName(name)
     return A.FullDisplayName and A:FullDisplayName(name) or name
 end
@@ -81,6 +81,9 @@ function S:AnnounceSession()
     local host=A:DisplayName(session.owner or A.me)
     local channel=A.Client:InRaid() and "RAID" or "PARTY"
     self:Announce("SoftRes: "..content.." | "..self:ReservationSummary(session).." | Reservations "..(session.locked and "LOCKED." or "OPEN."),channel)
+    for _,id in ipairs(self:HardReserveIDs(session)) do
+        self:Announce("Hard Reserve (every copy): "..self:RoundItemText({item=id}).." to "..self:DisplayPlayerName(session.hardReserves[id]),channel)
+    end
     if session.locked then
         self:Announce("Reservations are locked. Whisper "..host.." !mysr to check your confirmed reserves.",channel)
     else
@@ -157,8 +160,13 @@ end
 function S:ValidSnapshot(s)
     if type(s)~="table" or s.owner~=A.leader or type(s.id)~="string" or #s.id>100 or not self.Integer(s.revision,0,100000000) or not self.Integer(s.limit,1,6) or type(s.locked)~="boolean" or type(s.reserves)~="table" or type(s.sources)~="table" or type(s.history)~="table" then return false end
     if not self.Integer(s.generation,1,100000000) or #s.history>500 then return false end
+    if not self:ValidHardReserves(s) then return false end
     for _,h in ipairs(s.history) do
-        if type(h)~="table" or type(h.winner)~="string" or #h.winner>100 or not self.Integer(h.item,1,2147483647) or not self.Integer(h.roll,1,100) or (h.tier~="SR" and h.tier~="MS" and h.tier~="OS") then return false end
+        if type(h)~="table" or type(h.winner)~="string" or #h.winner>100 or not self.Integer(h.item,1,2147483647) then return false end
+        local target=self:HardReserveTarget(s,h.item)
+        if h.tier=="HR" then
+            if target~=h.winner or h.roll~=0 or h.consumed~=false then return false end
+        elseif target or not self.Integer(h.roll,1,100) or (h.tier~="SR" and h.tier~="MS" and h.tier~="OS") then return false end
     end
     if s.raidName~=nil and (type(s.raidName)~="string" or #s.raidName>200) then return false end
     if not self:ValidRoleBonuses(s) then return false end
@@ -166,11 +174,12 @@ function S:ValidSnapshot(s)
     local count=0
     for name,items in pairs(s.reserves) do
         count=count+1
-        if count>40 or type(name)~="string" or #name>100 or not self:Items(items,self:ReservationLimit(s,name),s.itemCap) then return false end
+        if count>40 or type(name)~="string" or #name>100 or not self:Items(items,self:ReservationLimit(s,name),s.itemCap) or not self:CheckSoftReserveItems(s,items) then return false end
     end
     if s.round then
         local r=s.round
         if type(r)~="table" or not self.Integer(r.item,1,2147483647) or (r.tier~="SR" and r.tier~="MS" and r.tier~="OS") or type(r.rolls)~="table" or type(r.eligible)~="table" or type(r.passed)~="table" or type(r.closed)~="boolean" then return false end
+        if self:HardReserveTarget(s,r.item) then return false end
         if r.epoch~=nil and not self.Integer(r.epoch,1,100000000) then return false end
         if r.closed and type(r.winners)~="table" then return false end
         if r.singlePool~=true or type(r.attempts)~="table" or #r.attempts>800 or type(r.playerTiers)~="table" or type(r.attemptCounts)~="table" then return false end
@@ -302,6 +311,8 @@ frame:SetScript("OnEvent",function(_,event,message)
         for i=1,GetNumLootItems() do
             local link=GetLootSlotLink(i);local id=link and tonumber(link:match("item:(%d+)"))
             if id then
+                local hr=S:HardReserveTarget(S.session,id)
+                if hr then S:Print(link.." — Hard Reserve: "..S:DisplayPlayerName(hr)) end
                 local names, counts = S:Reservers(id)
                 for index, name in ipairs(names) do
                     local count = counts[name]

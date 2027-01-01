@@ -26,7 +26,7 @@ function S:CreateUIFrame(kind,name,parent,template)
         e:SetFontObject("ChatFontNormal");e:SetTextColor(.90,.91,.93);e:SetTextInsets(8,8,0,0);if A.TrackAddonText then A:TrackAddonText(e) end;return tracked(e)
     end
     if template~="BasicFrameTemplateWithInset" then return tracked(CreateFrame(kind,name,parent,template)) end
-    local f=CreateFrame(kind,name,parent,"BackdropTemplate");A:StylePanel(f,34)
+    local f=CreateFrame(kind,name,parent,"BackdropTemplate");f.nrtMetalWindow=true;A:StylePanel(f)
     f.title=f:CreateFontString(nil,"OVERLAY","GameFontNormal");f.title:SetTextColor(1,.82,0);f.TitleText=f.title
     f.closeButton=button(f);f.closeButton:SetSize(22,22);f.closeButton:SetPoint("TOPRIGHT",-6,-6)
     f.closeButton:SetScript("OnClick",function() f:Hide() end);A:StyleCrossButton(f.closeButton)
@@ -150,7 +150,7 @@ function S:LayoutManagerWindow(f)
         for i,label in ipairs(f.columnHeaders) do at(label,20+xs[i],244,ws[i]) end
     elseif f.srPage=="Awards" then
         local rowWidth=width-62;f.content:SetWidth(rowWidth)
-        local extra=rowWidth-788;local xs={42,282+extra,437+extra,509+extra,659+extra};local ws={math.max(120,230+extra),145,62,140,120}
+        local extra=rowWidth-788;local xs={42,282+extra,437+extra,539+extra,659+extra};local ws={math.max(120,230+extra),145,92,110,120}
         for _,row in ipairs(f.rows) do
             row:SetWidth(rowWidth)
             for i,label in ipairs({row.item,row.winner,row.result,row.holder,row.status}) do at(label,xs[i],11,ws[i]) end

@@ -91,13 +91,17 @@ function S:ConfirmPugSetup(...)
     if not selected then return false, message end
     local limit=tonumber(self.setup.limit:GetText())
     if not self.Integer(limit,1,6) then return false,"Choose 1–6 shared reserves per player." end
+    local hard,problem=self:ValidateSetupHardReserves(selected);if not hard then return false,problem end
     local items=self:TestContentItems(selected)
     if not items or #items==0 then return false,"No loot was found for that content. Refresh the catalogue or choose another dungeon/raid." end
     local group=self.testGroup;local me=A.me;local names=self.testContext.names
     self.testItems=items
     self.session=self:New(me,(group and "sr-group-test:" or "sr-test:")..tostring(A.Client:ServerTime())..":"..tostring(math.random(100000,999999)),limit)
     local state=self.session
+    state.hardReserves=hard
     state.roleBonuses = self:SetupRoleBonuses(limit)
+    local reserveItems={}
+    for _,item in ipairs(items) do if not self:HardReserveTarget(state,item.id) then reserveItems[#reserveItems+1]=item end end
     state.itemCap = self.setup.itemCap
     if group then self.groupTestSerial=math.max(self.groupTestSerial or 0,A.Client:ServerTime()%99999900)+1 end
     state.generation=group and self.groupTestSerial or 1;state.selectedInstances=A.Copy(selected);state.autoCollectLoot=false;state.lootEntries={};state.pugQueue={};state.lootSequences={};state.nextLootID=10
@@ -106,9 +110,9 @@ function S:ConfirmPugSetup(...)
         if i~=16 then
             local count = self:ReservationLimit(state,names[i])
             local cap = state.itemCap or count
-            for n=1,math.min(count,#items*cap) do
-                local index = i==1 and (math.floor((n-1)/cap)+1) or ((i+n-2)%#items+1)
-                picks[n] = items[index].id
+            for n=1,math.min(count,#reserveItems*cap) do
+                local index = i==1 and (math.floor((n-1)/cap)+1) or ((i+n-2)%#reserveItems+1)
+                picks[n] = reserveItems[index].id
             end
         end
         self:Reserve(state,names[i],picks,group and "group-test" or "solo-test")
@@ -118,6 +122,14 @@ function S:ConfirmPugSetup(...)
         local item=items[i<=2 and 1 or ((i-2)%#items+1)]
         state.lootEntries[i]={id=i,guid="Item-SRTest-"..i,link=item.link,holder=me,status="collected",kind="timed",seconds=i==1 and 480 or i==2 and 300 or 3600+i*60,maxSeconds=7200,observedAt=now,verifiedHolder=true}
     end
+    -- Guarantee the configured HRs appear in practice loot, with two copies of the first HR.
+    local ids=self:HardReserveIDs(state)
+    local byID={};for _,item in ipairs(items) do byID[item.id]=item end
+    for i=1,math.min(10,#ids+1) do
+        local item=byID[ids[math.max(1,i-1)]]
+        if item then state.lootEntries[i].link=item.link;state.lootEntries[i].hrFresh=true end
+    end
+    for _,entry in ipairs(state.lootEntries) do if self:HardReserveTarget(state,tonumber(entry.link:match("item:(%d+)"))) then entry.hrFresh=true end end
     if self.PrepareTestScenario then
         local prepared,message=self:PrepareTestScenario(state)
         if prepared==false then self.session=nil;return false,message end

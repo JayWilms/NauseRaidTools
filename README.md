@@ -2,11 +2,11 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current official release: 1.1.1**, protocol 25. Update all raid members between raids; do not upgrade during an active session.
+**Current official release: 1.1.3**, Loot Council protocol 25. SoftRes transport has changed; update all raid members between raids, not during an active session.
 
 ## Download and install
 
-[Download v1.1.1](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-1.1.1.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
+[Download v1.1.3](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-1.1.3.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
@@ -18,6 +18,17 @@ SoftRes includes raid loot catalogues for Barrow Deeps, Hyjal Summit and Onyxia�
 LC settings remain in NauseRaidToolsDB. SoftRes retains NauseSoftReserveDB and its data format. WoW does not automatically transfer the old companion's SavedVariables file; retain it if historical data needs a one-time manual transfer.
 
 ## Patch notes
+
+### 1.1.2–1.1.3 — Voting, window polish and Hard Reserves
+
+- Tier tokens display the player's currently equipped item in the matching armour slot.
+- Hover over vote counts to see council voters, subject to voting visibility settings.
+- Loot History shows winner class colours and configured response colours.
+- Improved rounded title bar alignment, including the Selected Loot and Player Loot History panels.
+- SoftRes raid setup now accepts hard-reserved items and a raid member recipient. Every copy remains reserved throughout the run; fresh collected copies are awarded directly after reservations lock, without using a soft reserve.
+- Hard reserves appear in item tooltips and the reservation browser. Awards are recorded as Hard Reserve, with existing trade and delivery tracking.
+- If the recipient leaves, the item remains protected rather than opening for rolling. Duplicate-copy protection and reload recovery are included.
+- All 31 automated test suites passed, including simulated three-hour 20- and 40-player raids. In-game testing remains necessary.
 
 ### 1.1.1 — Loot quality colours
 
@@ -147,7 +158,7 @@ Group changes, native trade evidence and full-raid load still require in-game te
 
 ## Development
 
-The source snapshot in this repository is the official v1.1.1 release. The `dist` directory contains the official release and historical packaged builds, including their addon Lua source and changelogs.
+The source snapshot in this repository is the official v1.1.3 release. The `dist` directory contains the official release and historical packaged builds, including their addon Lua source and changelogs.
 
 ```text
 python -m pip install -r qa/requirements.txt

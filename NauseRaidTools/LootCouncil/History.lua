@@ -1,5 +1,94 @@
 local _, A = ...
 
+local function classColor(class)
+    return type(class)=="string" and type(RAID_CLASS_COLORS)=="table" and RAID_CLASS_COLORS[class]
+end
+local function characterKey(name)
+    if type(name)~="string" or (issecretvalue and issecretvalue(name)) then return end
+    -- Never match by first name alone, particularly on Forever.
+    local full=name:gsub("^([^%s%-]+)%s+([^%s%-]+)$","%1-%2")
+    return full:find("-",1,true) and full:lower() or nil
+end
+local function validHex(hex)
+    return type(hex)=="string" and hex:match("^%x%x%x%x%x%x$") and hex or nil
+end
+
+-- Read only already available guild roster data while History is displayed.
+-- Cache once per minute; no guild request or per-row guild scan.
+function A:HistoryGuildClasses()
+    if not self.Client or type(self.Client.Call)~="function" then return {} end
+    local now=self.Client:Uptime()
+    local cached=self.historyGuildClassCache
+    if cached and now<cached.expires then return cached.classes end
+    if self.Client:Combat() then return cached and cached.classes or {} end
+    local classes={}
+    local ok,count=self.Client:Call("GetNumGuildMembers")
+    if ok and type(count)=="number" and count%1==0 and count>=0 and count<=1000 then
+        for i=1,count do
+            local read,name,rank,rankIndex,level,localized,zone,note,officerNote,online,status,class=self.Client:Call("GetGuildRosterInfo",i)
+            local key=read and characterKey(name)
+            if key and classColor(class) then classes[key]=class end
+        end
+    end
+    self.historyGuildClassCache={classes=classes,expires=now+60}
+    return classes
+end
+
+-- Use saved history first, then exact live/guild identities for older entries.
+-- Build once per history paint, and resolve each distinct missing name once.
+function A:HistoryWinnerClasses(records)
+    local classes={}
+    for _,old in ipairs(NauseRaidToolsDB and NauseRaidToolsDB.history or {}) do
+        local key=characterKey(old.winner)
+        if key and not classes[key] and classColor(old.winnerClass) then classes[key]=old.winnerClass end
+    end
+    local guild,checked=nil,{}
+    for _,record in ipairs(records or {}) do
+        local key=characterKey(record.winner)
+        if key and not classes[key] and not checked[key] then
+            checked[key]=true
+            local class=self:AwardWinnerClass(record.winner)
+            if not classColor(class) then guild=guild or self:HistoryGuildClasses();class=guild[key] end
+            if classColor(class) then classes[key]=class end
+        end
+    end
+    return classes
+end
+
+function A:HistoryWinnerText(record,classes)
+    local label=self:FullDisplayName(record.winner or "Unknown")
+    local color=classColor(record.winnerClass)
+    local key=characterKey(record.winner)
+    if not color and key then
+        if classes then color=classColor(classes[key])
+        else
+            color=classColor(self.AwardWinnerClass and self:AwardWinnerClass(record.winner))
+                or classColor(self.historyGuildClassCache and self.historyGuildClassCache.classes[key])
+        end
+    end
+    if not color then return label end
+    return string.format("|cff%02x%02x%02x%s|r",math.floor(color.r*255+.5),math.floor(color.g*255+.5),math.floor(color.b*255+.5),label)
+end
+
+local historicalColors={bis="4dcc73",upgrade="9be65b",["minor upgrade"]="d7d65b",["off-spec"]="edaa55",pvp="74b3ed",pass="999999",transmog="63c9c8"}
+function A:HistoryResponseText(record)
+    local label=record.responseLabel or self.responses[record.response] or "Unknown"
+    if record.awardReason then return label end
+    local hex=validHex(record.responseColor)
+    local option
+    if self.ResponseOptions then
+        for _,v in ipairs(self:ResponseOptions()) do
+            if v.label==label and (v.id==record.response or not option) then option=v end
+        end
+    end
+    -- Personal colours belong to this viewer, not the shared award record.
+    local db=NauseRaidToolsDB
+    local colors=db and type(db.responseColors)=="table" and db.responseColors[self.me or "local"]
+    local personal=option and type(colors)=="table" and validHex(colors[option.id])
+    hex=personal or hex or (option and validHex(option.color)) or historicalColors[label:lower()]
+    return hex and ("|cff"..hex..label.."|r") or label
+end
+
 -- Older records may have only the displayed assignment reason.
 function A:IsGuildBankHistory(record)
     return (record.awardReason or record.responseLabel)=="Guild Bank"
@@ -54,14 +143,14 @@ end
 function A:FormatAwardHistory(record, player)
     local lines = {
         (player and record.winner ~= player and "[Corrected away] " or "") .. date("%d %b %Y %H:%M", record.time or 0)
-            .. " | " .. self:FullDisplayName(tostring(record.winner)) .. " | " .. (record.responseLabel or self.responses[record.response] or "Unknown"),
+            .. " | " .. self:HistoryWinnerText(record) .. " | " .. self:HistoryResponseText(record),
         self:LootQualityText({link=record.item,quality=record.quality}) .. ((record.quantity or 1)>1 and (" ×"..record.quantity) or "") .. " (" .. (record.votes or 0) .. " votes)" .. (record.timeSource ~= "award" and " [time observed]" or ""),
     }
     if record.awardReason then lines[#lines+1]="Assignment reason: "..record.awardReason..(record.awardNote and record.awardNote~="" and " | "..record.awardNote or "")..(record.automatic and " (quality rule)" or "") end
     if #(record.corrections or {}) > 0 then
         local original = record.original or record
-        lines[#lines + 1] = "Original award: " .. date("%d %b %Y %H:%M", original.time or 0) .. " | " .. self:FullDisplayName(tostring(original.winner))
-            .. " | " .. (original.responseLabel or self.responses[original.response] or "Unknown") .. " | by " .. self:FullDisplayName(tostring(original.master)) .. " | " .. (original.votes or 0) .. " votes"
+        lines[#lines + 1] = "Original award: " .. date("%d %b %Y %H:%M", original.time or 0) .. " | " .. self:HistoryWinnerText(original)
+            .. " | " .. self:HistoryResponseText(original) .. " | by " .. self:FullDisplayName(tostring(original.master)) .. " | " .. (original.votes or 0) .. " votes"
         for _, correction in ipairs(record.corrections) do
             lines[#lines + 1] = "Correction " .. (correction.revision - 1) .. ": " .. date("%d %b %Y %H:%M", correction.time)
                 .. " | " .. self:FullDisplayName(correction.from) .. " to " .. self:FullDisplayName(correction.to) .. " | by " .. self:FullDisplayName(correction.by) .. "\nReason: " .. correction.reason
@@ -102,7 +191,7 @@ function A:RenderCandidateHistory()
         row:SetShown(record ~= nil)
         row.record = record
         if record then
-            row:SetText(date("%d %b", record.time or 0) .. " | " .. (record.responseLabel or self.responses[record.response] or "Unknown") .. (#(record.corrections or {}) > 0 and " | Corrected" or "") .. " | " .. self:LootQualityText({link=record.item,quality=record.quality}))
+            row:SetText(date("%d %b", record.time or 0) .. " | " .. self:HistoryResponseText(record) .. (#(record.corrections or {}) > 0 and " | Corrected" or "") .. " | " .. self:LootQualityText({link=record.item,quality=record.quality}))
         end
     end
 end
@@ -155,7 +244,7 @@ function A:RenderVotingHistoryRows(offset)
             row:ClearAllPoints();row:SetPoint("TOPLEFT",0,-(index-1)*44)
             row.icon:SetTexture(self:ItemIcon({link=record.item}))
             self:PaintLootItemName(row.item,{link=record.item,quality=record.quality})
-            row.detail:SetText(date("%d %b",record.time or 0).." • "..(record.responseLabel or self.responses[record.response] or "Unknown"))
+            row.detail:SetText(date("%d %b",record.time or 0).." • "..self:HistoryResponseText(record))
         end
     end
 end
