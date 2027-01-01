@@ -648,6 +648,6 @@ function A:RenderSelectedLootTooltip(pane,item)
         end
         tip:Hide();tip:ClearLines()
     end
-    pane.placeholder:SetText(link.."\n\nItem tooltip data unavailable. Waiting for the client to load it.")
+    pane.placeholder:SetText(self:LootQualityText(item).."\n\nItem tooltip data unavailable. Waiting for the client to load it.")
     pane.placeholder:Show()
 end

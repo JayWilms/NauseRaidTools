@@ -1,6 +1,16 @@
 Nause Raid Tools — Release Changelog
 =====================================
 
+1.1.1 — Loot Quality Colours
+-----------------------------
+- Consistent item rarity colours in Loot History, Player Loot History,
+  Loot Management, Change Winner and Award Audit, using the same
+  quality-colour logic as Loot, Voting, Responses and Collected Loot.
+- Trade Timer names refresh when missing native item data becomes available.
+  The affected labels update without extra bag scans or addon messages.
+- Retained original links, item identity, history and export data.
+- Protocol remains 25. Live in-game visual verification is still needed.
+
 1.1.0 — Performance, Stability & Settings
 ----------------------------------------
 PERFORMANCE

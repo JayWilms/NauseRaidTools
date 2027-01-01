@@ -958,15 +958,21 @@ local collectedLootQualityColors={
     [3]={0,112/255,221/255}, [4]={163/255,53/255,238/255}, [5]={1,128/255,0},
     [6]={.9,.8,.5}, [7]={0,.8,1}, [8]={0,.8,1},
 }
-function A:CollectedLootLabel(item)
+function A:CollectedLootLabel(item,displayLink)
     local link=type(item.link)=="string" and item.link or ""
-    local name=(link:match("|h(.-)|h") or link):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|cn[%w_]+:",""):gsub("|r","")
+    local display=type(displayLink)=="string" and displayLink or link
+    local name=(display:match("|h(.-)|h") or display):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|cn[%w_]+:",""):gsub("|r","")
     if name=="" then name="Unknown item" end
     local quality=item.quality or (self.TrackedForItem and (self:TrackedForItem(item) or {}).quality)
     if self.LootQuality then quality=self:LootQuality(link,quality) end
     if not collectedLootQualityColors[quality] then
         quality=tonumber(link:match("^|cnIQ(%d+):"))
         if not collectedLootQualityColors[quality] and self.ItemDetails then quality=self:ItemDetails(item).quality end
+        -- Shared SoftRes management can supply a newly resolved display link.
+        -- Consult it only if the original record/identity has no known quality.
+        if not collectedLootQualityColors[quality] and display~=link and self.LootQuality then
+            quality=self:LootQuality(display)
+        end
     end
     local native=ITEM_QUALITY_COLORS and quality and ITEM_QUALITY_COLORS[quality]
     if native and type(native.r)=="number" and type(native.g)=="number" and type(native.b)=="number" then
@@ -977,6 +983,24 @@ function A:CollectedLootLabel(item)
     local hex=link:match("^|c%x%x(%x%x%x%x%x%x)")
     if hex then return name,tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255 end
     return name,1,1,1
+end
+
+-- Separate item-only labels from surrounding text. Keep the original link
+-- untouched for tooltips, trade identity, history and export.
+function A:PaintLootItemName(label,item,displayLink)
+    -- Stored quality is authoritative; only unresolved labels need the
+    -- item-data generation in the cache key.
+    local key=tostring(item.link)..":"..tostring(item.quality)..":"..tostring(displayLink)
+        ..":"..tostring(item.quality==nil and self.itemPaintGeneration)
+    if label.nrtLootQualityKey==key then return end
+    local name,r,g,b=self:CollectedLootLabel(item,displayLink)
+    label:SetText(name);label:SetTextColor(r,g,b)
+    label.nrtLootQualityKey=key
+end
+function A:LootQualityText(item)
+    local name,r,g,b=self:CollectedLootLabel(item)
+    local function byte(v) return math.max(0,math.min(255,math.floor(v*255+.5))) end
+    return string.format("|cff%02x%02x%02x%s|r",byte(r),byte(g),byte(b),name)
 end
 
 function A:BuildCouncilLootPrompt(u,window,text,button)
@@ -1378,7 +1402,8 @@ function A:RenderCorrection()
     for _,choice in ipairs(choices) do if choice[2]==c.target then target=true;break end end
     local limitReached = item and #(item.corrections or {}) >= 10
     local allowed = current and not limitReached and self:IsMaster() and target
-    u.correctionItem:SetText(item and item.link or "Select an awarded item from the loot desk")
+    if item then self:PaintLootItemName(u.correctionItem,item)
+    else u.correctionItem.nrtLootQualityKey=nil;u.correctionItem:SetText("Select an awarded item from the loot desk");u.correctionItem:SetTextColor(1,1,1) end
     u.correctionCurrent:SetText(item and ("Current winner: " .. self:FullDisplayName(item.winner) .. " | Award revision: " .. (item.awardRevision or 1)) or "No active award selected")
     u.correctionTargetDropdown:SetText(target and self:FullDisplayName(c.target) or (#choices>0 and "Choose a Replacement" or "No Eligible Replacement"))
     u.correctionTargetDropdown:SetEnabled(#choices>0)
@@ -1507,7 +1532,8 @@ function A:ShowHistory(player,guildBank)
         end
         local values={self:PlayerLabel(h.winner),date("%d/%m/%Y",h.time or 0),date("%H:%M:%S",h.time or 0),h.item or "Unknown item",h.responseLabel or self.responses[h.response] or "Unknown"}
         row.icon:SetTexture(self:ItemIcon({link=h.item}))
-        for j,source in ipairs({4,1,5,2,3}) do row.cells[j]:SetText(values[source]) end
+        self:PaintLootItemName(row.cells[1],{link=h.item,quality=h.quality})
+        for j,source in ipairs({4,1,5,2,3}) do if j~=1 then row.cells[j]:SetText(values[source]) end end
         self:StyleLootCard(row,false)
         if self.historyDeleteMode and self.historyDeleteSelection[h.key] then
             row:SetBackdropColor(.24,.10,.14,1)

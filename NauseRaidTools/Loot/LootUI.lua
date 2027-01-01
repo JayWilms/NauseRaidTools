@@ -152,8 +152,15 @@ local deliveryStatus={
 function A:RenderLootManagementCard(entry,name,holder,winner,status,help)
     local panel=self.ui.lootPanels.timer
     panel.selectionIcon:SetShown(entry~=nil)
-    if entry then panel.selectionIcon:SetTexture(self:ItemIcon(entry)) end
-    panel.selection:SetText(entry and name or "Select an item in Loot")
+    if entry then
+        panel.selectionIcon:SetTexture(self:ItemIcon(entry))
+        self:PaintLootItemName(panel.selection,entry,name)
+    else
+        panel.selection.nrtLootQualityKey=nil;panel.selection:SetText("Select an item in Loot");panel.selection:SetTextColor(1,1,1)
+    end
+    panel.selectionLink=entry and entry.link
+    panel.selectionQuality=entry and entry.quality
+    panel.selectionDisplayLink=entry and name
     panel.selectionHolder:SetText(entry and ("Holder: "..holder) or "")
     panel.selectionWinner:SetText(winner and ("Winner: "..winner) or "")
     local appearance=deliveryStatus[status] or deliveryStatus.unawarded
@@ -498,6 +505,16 @@ function A:ShowLootTimers()
     self.ui.lootTimers.window:Show();self:RenderLootTimers()
 end
 
+function A:PaintLootTimerItemLabel(row,entry)
+    local width=row.caption:GetWidth()
+    local key=entry.link..":"..tostring(entry.quality)..":"..width..":"..tostring(entry.quality==nil and self.itemPaintGeneration)
+    if row.captionKey==key then return end
+    local name,r,g,b=self:CollectedLootLabel(entry)
+    row.caption:SetText(self:FitTimerItemName(name,row.measure,width))
+    row.caption:SetTextColor(r,g,b)
+    row.captionKey=key
+end
+
 function A:RenderLootTimers()
     local p=self.ui and self.ui.lootTimers
     if not p or not self:WindowBodyVisible(p.window) then return end
@@ -528,6 +545,7 @@ function A:RenderLootTimers()
         local tracked=entry and entry.id
         local tooltipChanged=reset or row.tracked~=tracked or row.itemLink~=link
         row.tracked,row.itemLink,row.councilSession=tracked,link,self==A and sid or nil
+        row.itemQuality=entry and entry.quality
         row:SetShown(entry~=nil)
         row.trade:Hide()
         row:EnableMouse(entry~=nil)
@@ -536,13 +554,7 @@ function A:RenderLootTimers()
                 row:GetScript("OnEnter")(row)
             end
             row.icon:SetTexture(self:ItemIcon(entry))
-            local key=entry.link..":"..tostring(entry.quality)..":"..row.caption:GetWidth()
-            if row.captionKey~=key then
-                local name,r,g,b=self:CollectedLootLabel(entry)
-                row.caption:SetText(self:FitTimerItemName(name,row.measure,row.caption:GetWidth()))
-                row.caption:SetTextColor(r,g,b)
-                row.captionKey=key
-            end
+            self:PaintLootTimerItemLabel(row,entry)
             local remaining,label=timer.remaining,timer.label
             row.bar:SetMinMaxValues(0,entry.maxSeconds or entry.seconds or 1);row.bar:SetValue(remaining or 0)
             if remaining==nil then row.bar:SetStatusBarColor(0.35,0.35,0.38)

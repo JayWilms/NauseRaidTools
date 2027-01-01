@@ -2,11 +2,11 @@
 
 Loot Council, SoftRes, loot tracking, trade timers, raid checks and assignments for WoW: Forever.
 
-**Current official release: 1.1.0**, protocol 25. Update all raid members between raids; do not upgrade during an active session.
+**Current official release: 1.1.1**, protocol 25. Update all raid members between raids; do not upgrade during an active session.
 
 ## Download and install
 
-[Download v1.1.0](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-1.1.0.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
+[Download v1.1.1](https://github.com/JayWilms/NauseRaidTools/raw/refs/heads/main/dist/NauseRaidTools-1.1.1.zip) · [CurseForge](https://www.curseforge.com/wow/addons/nause-raid-tools) · [Build archive](dist)
 
 1. Exit World of Warcraft.
 2. Remove the old `NauseRaidTools` and `NauseSoftReserve` addon folders. Keep your SavedVariables files.
@@ -18,6 +18,12 @@ SoftRes includes raid loot catalogues for Barrow Deeps, Hyjal Summit and Onyxia�
 LC settings remain in NauseRaidToolsDB. SoftRes retains NauseSoftReserveDB and its data format. WoW does not automatically transfer the old companion's SavedVariables file; retain it if historical data needs a one-time manual transfer.
 
 ## Patch notes
+
+### 1.1.1 — Loot quality colours
+
+- Standardised item quality colours across Loot Council windows, including Loot History, Player Loot History, Loot Management, Change Winner and Award Audit.
+- Trade Timer colours refresh when native item data becomes available, without additional bag scans or addon communication.
+- All 27 automated test suites passed, including both simulated raids. Live in-game visual verification is still needed. Protocol 25 remains unchanged.
 
 ### 1.1.0 — Performance, stability and settings overhaul
 
@@ -141,7 +147,7 @@ Group changes, native trade evidence and full-raid load still require in-game te
 
 ## Development
 
-The source snapshot in this repository is the official v1.1.0 release. The `dist` directory contains the official release and historical packaged builds, including their addon Lua source and changelogs.
+The source snapshot in this repository is the official v1.1.1 release. The `dist` directory contains the official release and historical packaged builds, including their addon Lua source and changelogs.
 
 ```text
 python -m pip install -r qa/requirements.txt

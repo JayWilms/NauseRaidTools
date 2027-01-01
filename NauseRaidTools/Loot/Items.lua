@@ -53,7 +53,57 @@ function A:ItemDataLoaded(id, success)
     if self.corpseOpen then self.corpseScanSoon=true end
 end
 
+-- Only repaint labels for items whose native data actually arrived.
+-- This does not scan bags, rebuild history, or send any addon messages.
+function A:RefreshLoadedLootColours(loaded)
+    local u=self.ui
+    if not u or not self.WindowBodyVisible then return end
+    local function arrived(link)
+        local id=itemID(link)
+        return id and loaded[id]
+    end
+    local timer=u.lootTimers
+    if timer and self:WindowBodyVisible(timer.window) then
+        for _,row in ipairs(timer.rows) do
+            if row:IsShown() and arrived(row.itemLink) then
+                self:PaintLootTimerItemLabel(row,{link=row.itemLink,quality=row.itemQuality})
+            end
+        end
+    end
+    local panel=u.lootPanels and u.lootPanels.timer
+    if panel and self:WindowBodyVisible(panel.manage) and arrived(panel.selectionLink) then
+        self:PaintLootItemName(panel.selection,{link=panel.selectionLink,quality=panel.selectionQuality},panel.selectionDisplayLink)
+    end
+    if self:WindowBodyVisible(u.history) then
+        for _,row in ipairs(u.historyRows or {}) do
+            local h=row.record
+            if row:IsShown() and h and arrived(h.item) then
+                self:PaintLootItemName(row.cells[1],{link=h.item,quality=h.quality})
+            end
+        end
+    end
+    local history=u.votingHistory
+    if history and self:WindowBodyVisible(history.frame) then
+        for _,row in ipairs(history.rows) do
+            local h=row.record
+            if row:IsShown() and h and arrived(h.item) then
+                self:PaintLootItemName(row.item,{link=h.item,quality=h.quality})
+            end
+        end
+    end
+    local audit=u.awardAuditRecord
+    if audit and self:WindowBodyVisible(u.awardAudit) and arrived(audit.item) then
+        u.auditText:SetText(self:FormatAwardHistory(audit)..(audit.archivedAt and "\nArchived: read-only completed work." or ""))
+    end
+    if self:WindowBodyVisible(u.correction) then
+        local c=self.correctionContext
+        local item=c and self.state and c.sid==self.state.id and self:ItemByID(c.item)
+        if item and arrived(item.link) then self:PaintLootItemName(u.correctionItem,item) end
+    end
+end
+
 local function refreshLoadedItemData(self, loaded)
+    self:RefreshLoadedLootColours(loaded)
     local u=self.ui
     if u and u.lootConfigGroups and u.lootConfigGroups.exceptions:IsVisible() then
         for _,row in ipairs(u.lootExceptionRows or {}) do

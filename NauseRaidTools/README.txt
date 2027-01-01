@@ -1,4 +1,4 @@
-Nause Raid Tools v1.1.0
+Nause Raid Tools v1.1.1
 World of Warcraft: Forever (1.60.1)
 
 Built by the Nause guild for our own raids. Nause Raid Tools brings Loot
@@ -27,7 +27,8 @@ CURRENT RELEASE
   ready checks, with personal tier goals and role-based consumable checks.
 - Updated rounded metallic UI, simultaneous automatic award routes, quest/key
   collection without tracking, clickable announcements and distribution prompt.
-- All raid members should use v1.1.0 (protocol 25). Update between raids,
+- Consistent Loot Council item quality colours and late item-data refresh.
+- All raid members should use v1.1.1 (protocol 25). Update between raids,
   not during an active session. Existing SavedVariables are retained.
 
 Manual Master Loot pauses automatic corpse routing until the loot window closes.
